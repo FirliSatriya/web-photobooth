@@ -1,11 +1,24 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { useMutation } from "@tanstack/react-query";
 import { ArrowRight, CircleAlert, Hash, Loader2, ScanLine } from "lucide-react";
 import { Button, Logo, Pill } from "@/components/ui";
+import { ApiError, fetchRoom } from "@/lib/api";
+import { useI18n } from "@/lib/i18n/provider";
+import type { Translate } from "@/lib/i18n/config";
 import { normalizeRoomCode } from "@/lib/utils";
+
+function joinErrorMessage(error: unknown, t: Translate): string {
+  if (error instanceof ApiError) {
+    if (error.status === 410) return error.message;
+    if (error.status === 404) return t("join.error.notFound");
+    return t("join.error.checkFailed");
+  }
+  return t("join.error.connection");
+}
 
 export default function JoinPage() {
   return (
@@ -34,48 +47,38 @@ function JoinShell() {
 function JoinForm() {
   const router = useRouter();
   const params = useSearchParams();
+  const { t } = useI18n();
   const [code, setCode] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [checking, setChecking] = useState(false);
+  const [validationError, setValidationError] = useState<string | null>(null);
+
+  const join = useMutation({
+    mutationFn: async (value: string) => {
+      const room = await fetchRoom(value);
+      if (room.status === "expired") {
+        throw new ApiError(t("join.error.expired"), 410);
+      }
+      return room;
+    },
+    onSuccess: (room) => router.push(`/room/${room.code}`),
+  });
 
   const prefill = params.get("code") ?? "";
   useEffect(() => {
     if (prefill) setCode(normalizeRoomCode(prefill).slice(0, 6));
   }, [prefill]);
 
-  const join = useCallback(
-    async (value: string) => {
-      const normalized = normalizeRoomCode(value);
-      if (normalized.length !== 6) {
-        setError("Kode ruang terdiri dari 6 digit.");
-        return;
-      }
-      setChecking(true);
-      setError(null);
-      try {
-        const response = await fetch(`/api/rooms?code=${normalized}`, { cache: "no-store" });
-        if (!response.ok) {
-          setError(
-            response.status === 404
-              ? "Kode tidak ditemukan. Cek lagi atau minta host membuat tautan baru."
-              : "Gagal memeriksa kode ruangan.",
-          );
-          return;
-        }
-        const payload = (await response.json()) as { room?: { status?: string } };
-        if (payload.room?.status === "expired") {
-          setError("Sesi ini sudah berakhir. Minta host membuat ruang baru.");
-          return;
-        }
-        router.push(`/room/${normalized}`);
-      } catch {
-        setError("Koneksi ke server gagal.");
-      } finally {
-        setChecking(false);
-      }
-    },
-    [router],
-  );
+  const submit = () => {
+    const normalized = normalizeRoomCode(code);
+    if (normalized.length !== 6) {
+      setValidationError(t("join.error.invalid"));
+      return;
+    }
+    setValidationError(null);
+    join.mutate(normalized);
+  };
+
+  const checking = join.isPending;
+  const error = validationError ?? (join.isError ? joinErrorMessage(join.error, t) : null);
 
   return (
     <main className="relative flex min-h-dvh flex-col overflow-hidden">
@@ -87,29 +90,27 @@ function JoinForm() {
         </Link>
         <Link href="/create">
           <Button variant="ghost" size="sm">
-            Buat ruang baru
+            {t("join.create")}
           </Button>
         </Link>
       </header>
 
       <div className="relative z-10 mx-auto flex w-full max-w-md flex-1 flex-col justify-center px-5 pb-16">
         <Pill tone="live">
-          <ScanLine className="h-3 w-3" /> Gabung sesi
+          <ScanLine className="h-3 w-3" /> {t("join.pill")}
         </Pill>
-        <h1 className="mt-4 text-3xl font-semibold tracking-tight sm:text-4xl">Masukkan kode ruang</h1>
-        <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-          Kode 6 digit dari host. Kamu akan masuk ke green room untuk cek kamera sebelum bilik dibuka.
-        </p>
+        <h1 className="mt-4 text-3xl font-semibold tracking-tight sm:text-4xl">{t("join.title")}</h1>
+        <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{t("join.body")}</p>
 
         <form
           className="mt-7"
           onSubmit={(event) => {
             event.preventDefault();
-            void join(code);
+            submit();
           }}
         >
           <label htmlFor="room-code" className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-            Kode ruang
+            {t("join.code.label")}
           </label>
           <div className="mt-2 flex items-center gap-2 rounded-2xl border border-border/70 bg-card px-4 py-1 shadow-[0_16px_40px_-30px_var(--brand-strong)] transition focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/25">
             <Hash className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
@@ -118,7 +119,8 @@ function JoinForm() {
               value={code}
               onChange={(event) => {
                 setCode(normalizeRoomCode(event.target.value));
-                setError(null);
+                setValidationError(null);
+                join.reset();
               }}
               inputMode="numeric"
               autoComplete="one-time-code"
@@ -138,16 +140,16 @@ function JoinForm() {
 
           <Button type="submit" size="lg" className="mt-5 w-full" disabled={code.length !== 6 || checking}>
             {checking ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <ArrowRight className="h-4 w-4" aria-hidden />}
-            {checking ? "Memeriksa kode…" : "Masuk ruangan"}
+            {checking ? t("join.submitting") : t("join.submit")}
           </Button>
         </form>
 
         <p className="mt-6 text-center text-[11px] leading-relaxed text-muted-foreground">
-          Tidak punya kode?{" "}
+          {t("join.noCode")}{" "}
           <Link href="/create" className="text-foreground/80 underline-offset-4 hover:underline">
-            Buat ruang sendiri
+            {t("join.createOwn")}
           </Link>{" "}
-          — gratis dan tanpa login.
+          {t("join.freeNoLogin")}
         </p>
       </div>
     </main>

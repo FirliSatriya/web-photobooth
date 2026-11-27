@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Booth } from "@/components/booth/Booth";
+import { getTranslator } from "@/lib/i18n/server";
 
 export const dynamic = "force-dynamic";
 
@@ -9,9 +10,10 @@ export async function generateMetadata({
   params: Promise<{ code: string }>;
 }): Promise<Metadata> {
   const { code } = await params;
+  const { t } = await getTranslator();
   return {
-    title: `Ruang ${code} — Remote Photobooth`,
-    description: "Bilik photobooth virtual: cek kamera, pilih frame, lalu jepret bareng.",
+    title: t("room.meta.title", { code }),
+    description: t("room.meta.description"),
     robots: { index: false, follow: false },
   };
 }

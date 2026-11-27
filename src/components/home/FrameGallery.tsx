@@ -5,9 +5,11 @@ import { Lock } from "lucide-react";
 import { FrameCanvas } from "@/components/FrameCanvas";
 import { FRAMES, getFrame } from "@/lib/frames";
 import { Pill } from "@/components/ui";
+import { useI18n } from "@/lib/i18n/provider";
 import { cn } from "@/lib/utils";
 
 export function FrameGallery() {
+  const { t } = useI18n();
   const [selected, setSelected] = useState(FRAMES[0].id);
   const frame = getFrame(selected);
 
@@ -15,14 +17,12 @@ export function FrameGallery() {
     <section id="frame" className="relative z-10 mx-auto w-full max-w-7xl px-5 py-14 sm:px-8">
       <div className="mb-8 flex flex-wrap items-end justify-between gap-6">
         <div>
-          <Pill>Koleksi frame</Pill>
+          <Pill>{t("gallery.pill")}</Pill>
           <h2 className="mt-4 max-w-lg text-balance text-3xl font-extrabold tracking-tight sm:text-4xl">
-            Sembilan bingkai plus satu frame galaxy, tiga tata letak.
+            {t("gallery.title")}
           </h2>
         </div>
-        <p className="max-w-sm text-sm leading-relaxed text-muted-foreground">
-          Setiap frame dirender oleh mesin yang sama dengan hasil akhir, jadi tidak ada kejutan setelah kamu unduh.
-        </p>
+        <p className="max-w-sm text-sm leading-relaxed text-muted-foreground">{t("gallery.body")}</p>
       </div>
 
       <div className="grid gap-4 lg:grid-cols-[1fr_1.05fr]">
@@ -63,11 +63,11 @@ export function FrameGallery() {
           <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
             <div>
               <h3 className="text-lg font-bold">{frame.name}</h3>
-              <p className="mt-1 max-w-xs text-sm text-muted-foreground">{frame.description}</p>
+              <p className="mt-1 max-w-xs text-sm text-muted-foreground">{t(frame.descriptionKey)}</p>
             </div>
             <div className="flex flex-col items-end gap-2">
               <Pill tone={frame.isPremium ? "pro" : "neutral"}>
-                {frame.isPremium ? "Session Pass" : "Free"}
+                {frame.isPremium ? t("gallery.premium") : t("gallery.free")}
               </Pill>
               <span className="text-[11px] uppercase tracking-[0.14em] text-muted-foreground">
                 {frame.layout.replace("_", " ")}

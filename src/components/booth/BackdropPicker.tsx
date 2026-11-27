@@ -2,6 +2,7 @@
 
 import { Loader2, Lock, Sparkles, Wand2 } from "lucide-react";
 import type { BackdropPreset } from "@/lib/backdrop";
+import { useI18n } from "@/lib/i18n/provider";
 import { cn } from "@/lib/utils";
 import { Toggle } from "@/components/ui";
 
@@ -31,13 +32,14 @@ export function BackdropPicker({
   onPreset,
   onUnlock,
 }: BackdropPickerProps) {
+  const { t } = useI18n();
   return (
     <div className="rounded-2xl border border-border/60 bg-canvas p-4">
       <Toggle
         checked={enabled && !locked}
         onChange={(value) => (locked ? onUnlock() : onToggle(value))}
-        label="AI Studio Backdrop"
-        description="Segmentasi on-device (MediaPipe) — video tidak pernah keluar dari perangkat."
+        label={t("backdrop.label")}
+        description={t("backdrop.description")}
       />
 
       {locked ? (
@@ -46,7 +48,7 @@ export function BackdropPicker({
           onClick={onUnlock}
           className="mt-3 inline-flex h-9 items-center gap-1.5 text-[11px] font-semibold text-pro hover:underline"
         >
-          <Lock className="h-3 w-3" aria-hidden /> Termasuk Session Pass
+          <Lock className="h-3 w-3" aria-hidden /> {t("backdrop.pass")}
         </button>
       ) : null}
 
@@ -72,14 +74,16 @@ export function BackdropPicker({
                     background: `linear-gradient(135deg, ${preset.colors[0]}, ${preset.colors[1]})`,
                   }}
                 />
-                <span className="block truncate px-2 py-1 text-[10px] text-muted-foreground">{preset.name}</span>
+                <span className="block truncate px-2 py-1 text-[10px] text-muted-foreground">
+                  {t(preset.nameKey)}
+                </span>
               </button>
             ))}
           </div>
 
           {loading ? (
             <p className="inline-flex items-center gap-2 text-[11px] text-muted-foreground" role="status">
-              <Loader2 className="h-3 w-3 animate-spin" aria-hidden /> Memuat model segmentasi…
+              <Loader2 className="h-3 w-3 animate-spin" aria-hidden /> {t("backdrop.loading")}
             </p>
           ) : error ? (
             <p role="alert" className="text-[11px] leading-relaxed text-destructive">
@@ -87,11 +91,11 @@ export function BackdropPicker({
             </p>
           ) : ready ? (
             <p className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-mint">
-              <Sparkles className="h-3 w-3" aria-hidden /> Backdrop aktif, diproses lokal.
+              <Sparkles className="h-3 w-3" aria-hidden /> {t("backdrop.ready")}
             </p>
           ) : (
             <p className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground">
-              <Wand2 className="h-3 w-3" aria-hidden /> Menyiapkan pipeline…
+              <Wand2 className="h-3 w-3" aria-hidden /> {t("backdrop.preparing")}
             </p>
           )}
         </div>

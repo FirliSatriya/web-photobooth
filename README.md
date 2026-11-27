@@ -1,4 +1,4 @@
-# Remote Photobooth
+# FirTwoAll Photobooth
 
 Bilik photobooth virtual untuk 2–4 orang yang berada di kota berbeda. Setiap peserta mengirim **frame kamera resolusi tinggi** lewat `RTCDataChannel` (bukan screenshot video WebRTC), host merakitnya dengan **OffscreenCanvas di Web Worker**, lalu hasil akhir dibagikan lewat tautan 24 jam + QR code.
 
@@ -20,7 +20,10 @@ Dibangun mengikuti `product_requirements_document_remote_collaborative_web_photo
 | AI Studio Backdrop | MediaPipe Selfie Segmentation on-device, 6 preset studio (Session Pass) |
 | Perangkat | `enumerateDevices`, `devicechange` hot-plug, `replaceTrack` tanpa memutus panggilan, mirror independen, negosiasi resolusi dengan fallback, kontrol UVC (Session Pass) |
 | Output | Unduh PNG + MP4, QR code, tautan `/share/[token]` aktif 24 jam |
+| Multi-versi + QR | Satu sesi menghasilkan `PNG berbingkai`, foto per jepretan (JPEG), video 6 detik, GIF animasi, dan video transisi 8 detik — tiap kartu punya QR yang langsung menuju file versi tersebut |
 | Monetisasi | Session Pass Rp 12.000 (Midtrans Snap), unlock real-time ke seluruh peserta |
+| Data layer | TanStack Query v5 — cache ruangan, mutasi retake/frame/upload, polling status pembayaran, fetcher bertipe di `src/lib/api.ts` |
+| Bahasa | Indonesia (default) + Inggris lewat katalog datar di `src/lib/i18n/messages.ts`; pilihan disimpan di cookie `pb-locale` |
 
 ---
 
@@ -95,8 +98,9 @@ NEXT_PUBLIC_APP_URL=http://localhost:3000
 ### Supabase
 
 1. Jalankan migrasi `supabase/migrations/0001_init.sql` (tabel `frames`, `rooms`, `transactions`, `photo_outputs`, RLS, index).
-2. Jalankan `supabase/seed-frames.sql` untuk mengisi katalog bingkai.
-3. Aktifkan `pg_cron` lalu jadwalkan pembersihan metadata > 24 jam (blok komentar di akhir migrasi).
+2. Jalankan `supabase/migrations/0002_output_variants.sql` (kolom `photo_outputs.variants` untuk daftar versi hasil).
+3. Jalankan `supabase/seed-frames.sql` untuk mengisi katalog bingkai.
+4. Aktifkan `pg_cron` lalu jadwalkan pembersihan metadata > 24 jam (blok komentar di akhir migrasi).
 
 Tanpa Supabase, seluruh lapisan server otomatis memakai store in-memory.
 
@@ -143,11 +147,12 @@ src/
                               useMediaWorker, useEffects
   lib/
     layout.ts  frames.ts  compose.ts  stage.ts  filters.ts  capture.ts
-    signaling.ts  clock.ts  chunking.ts  protocol.ts  backdrop.ts
-    server/store.ts  server/storage.ts  storage/idb.ts
+    montage.ts  variants.ts  signaling.ts  clock.ts  chunking.ts  protocol.ts
+    backdrop.ts  download.ts  api.ts
+    i18n/  server/store.ts  server/storage.ts  storage/idb.ts
     workers/media.worker.ts
 supabase/                     migrasi + seed
-scripts/                      copy-mediapipe.mjs, fetch-model.mjs
+scripts/                      copy-mediapipe.mjs, fetch-model.mjs, check-variants.mjs
 ```
 
 ### Alur satu sesi
@@ -155,8 +160,8 @@ scripts/                      copy-mediapipe.mjs, fetch-model.mjs
 1. **Lobby** — izin kamera, pilih perangkat, uji framing, tandai “Saya siap”. Host menekan “Masuk ke bilik”.
 2. **Booth** — host menekan “Mulai jepret”. Untuk setiap slot host menyiarkan `at` (target waktu host), semua peserta menjadwalkan shutter pada waktu lokal hasil `clock.hostToLocal(at)`.
 3. **Capture** — tiap perangkat mengambil frame lokal, host menyimpan ke `shotsRef` + IndexedDB; guest mengirim potongan DataChannel ke host.
-4. **Compose** — host mengirim permintaan ke worker (`composePhoto`), upload ke storage, lalu menyiarkan `{ t: "result" }` sehingga semua peserta melihat halaman hasil.
-5. **Share** — tautan `/share/[token]` + QR, aktif 24 jam. Boomerang MP4 tersedia untuk tier paid.
+4. **Compose** — host mengirim permintaan ke worker (`composePhoto`), membuat foto per-jepretan + video 6 s + GIF + slideshow 8 s (`src/lib/montage.ts`), upload semua varian, lalu menyiarkan `{ t: "result" }` sehingga semua peserta melihat halaman hasil.
+5. **Share** — tautan `/share/[token]` + QR, aktif 24 jam. Setiap versi hasil (berbingkai, per foto, video 6 s, GIF, transisi 8 s, boomerang) punya kartu unduh + QR sendiri.
 
 ---
 
@@ -186,11 +191,13 @@ Batas ditegakkan di server (`src/lib/server/store.ts`) dan di klien (`useRoomLim
 - **Tab tersembunyi**: `scheduleAt()` jatuh ke `setTimeout` karena `requestAnimationFrame` dihentikan browser, dan boomerang memperingatkan bahwa rekaman butuh tab terlihat.
 - **In-app browser** (Instagram/TikTok/LINE) dideteksi `AppGate` dan menampilkan instruksi membuka di Chrome/Safari.
 - **IndexedDB** menyimpan raw shot host per room (`pruneOldShots` menghapus data > 24 jam / room lain).
-- **Privasi**: video tidak pernah diunggah; hanya hasil akhir (PNG/MP4) yang disimpan sementara.
+- **Multi-versi**: foto per-jepretan disimpan sebagai JPEG (bukan PNG) agar hemat kuota; montage dibuat di worker dengan satu palet GIF global (sampel 4 frame) supaya cross-fade tidak berkedip, dan resolusi dipangkas (GIF 400 px @10 fps, MP4 720 px) demi ukuran unggahan.
+- **Privasi**: video tidak pernah diunggah; hanya hasil akhir (PNG/JPEG/MP4/GIF) yang disimpan sementara.
 
 ## Verifikasi
 
 - `npm run typecheck` bersih.
 - `npm run build` sukses.
+- `node scripts/check-variants.mjs` (setelah `next start`): unggah 6 varian → `meta` mengembalikan id/kind yang sama → tiap `?asset=` memberi `Content-Type` + `Content-Disposition` benar (JPEG untuk `shot-N`, `video/mp4`, `image/gif`) → halaman share menampilkan 8 kartu berurutan (frame → foto 1..4 → video 6 s → GIF → transisi 8 s).
 - E2E manual (Chrome + fake media): 2 tab create → join → booth → 4 jepretan → hasil di host & guest → halaman share 421×1280; layout `1x2_wide` 2880×2049; `2x2_grid` 4 peserta 2346×2560; boomerang MP4 ± 66–73 KB (2,9 s, 178×540) dan diputar ulang di `<video>`; retake kuota free 1× lalu paywall, setelah unlock `∞`.
 - Mobile 390×844: landing, green room, booth, dan hasil tanpa overflow horizontal (`scrollWidth === clientWidth`).

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { t } from "@/lib/i18n/runtime";
 
 export interface DeviceOption {
   deviceId: string;
@@ -35,18 +36,18 @@ const FALLBACK_CHAIN: MediaTrackConstraints[] = [
 ];
 
 function describe(error: unknown): string {
-  if (!(error instanceof Error)) return "Tidak bisa mengakses kamera.";
+  if (!(error instanceof Error)) return t("errors.cameraGeneric");
   switch (error.name) {
     case "NotAllowedError":
-      return "Izin kamera ditolak. Aktifkan izin kamera di pengaturan peramban lalu muat ulang.";
+      return t("errors.cameraDenied");
     case "NotFoundError":
-      return "Tidak ada kamera yang terdeteksi pada perangkat ini.";
+      return t("errors.cameraNotFound");
     case "NotReadableError":
-      return "Kamera sedang dipakai aplikasi lain. Tutup aplikasi tersebut dan coba lagi.";
+      return t("errors.cameraBusy");
     case "OverconstrainedError":
-      return "Resolusi yang diminta tidak didukung kamera. Mencoba resolusi lain…";
+      return t("errors.cameraOverconstrained");
     default:
-      return error.message || "Gagal mengakses kamera.";
+      return error.message || t("errors.cameraFallback");
   }
 }
 
@@ -72,13 +73,13 @@ export function useLocalMedia() {
       .filter((device) => device.kind === "videoinput")
       .map((device, index) => ({
         deviceId: device.deviceId,
-        label: device.label || `Kamera ${index + 1}`,
+        label: device.label || t("device.defaultCamera", { n: index + 1 }),
       }));
     const microphones = list
       .filter((device) => device.kind === "audioinput")
       .map((device, index) => ({
         deviceId: device.deviceId,
-        label: device.label || `Mikrofon ${index + 1}`,
+        label: device.label || t("device.defaultMic", { n: index + 1 }),
       }));
     setState((previous) => ({ ...previous, devices: { cameras, microphones } }));
   }, []);
@@ -88,7 +89,7 @@ export function useLocalMedia() {
       if (!navigator.mediaDevices?.getUserMedia) {
         setState((previous) => ({
           ...previous,
-          error: "Peramban ini tidak mendukung akses kamera. Coba Chrome/Safari terbaru.",
+          error: t("errors.mediaUnsupported"),
         }));
         return null;
       }

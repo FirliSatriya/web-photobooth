@@ -16,7 +16,10 @@ import {
 } from "lucide-react";
 import { Button, Pill } from "@/components/ui";
 import { QRCode } from "@/components/booth/QRCode";
+import { VariantGallery } from "@/components/booth/VariantGallery";
 import { absoluteUrl, downloadAsset } from "@/lib/download";
+import { useI18n } from "@/lib/i18n/provider";
+import { deriveVariants, FRAME_VARIANT_ID } from "@/lib/variants";
 import type { ShareOutput } from "@/lib/types";
 
 export interface ResultPanelProps {
@@ -42,27 +45,37 @@ export function ResultPanel({
   onNewSession,
   busy,
 }: ResultPanelProps) {
+  const { t } = useI18n();
   const [copied, setCopied] = useState(false);
   const [expiresIn, setExpiresIn] = useState("");
+  const [expired, setExpired] = useState(false);
 
   const imageSrc = useMemo(() => absoluteUrl(output.imageUrl), [output.imageUrl]);
   const videoSrc = useMemo(() => (output.videoUrl ? absoluteUrl(output.videoUrl) : null), [output.videoUrl]);
+  const variants = useMemo(() => deriveVariants(output, { roomCode }), [output, roomCode]);
+  const frameVariant = variants.find((variant) => variant.id === FRAME_VARIANT_ID);
 
   useEffect(() => {
     const tick = () => {
       const left = Date.parse(output.expiresAt) - Date.now();
       if (left <= 0) {
-        setExpiresIn("kedaluwarsa");
+        setExpired(true);
+        setExpiresIn("");
         return;
       }
+      setExpired(false);
       const hours = Math.floor(left / 3600000);
       const minutes = Math.floor((left % 3600000) / 60000);
-      setExpiresIn(hours > 0 ? `${hours} jam ${minutes} menit` : `${minutes} menit`);
+      setExpiresIn(
+        hours > 0
+          ? t("result.expires.hoursMinutes", { hours, minutes })
+          : t("result.expires.minutes", { minutes }),
+      );
     };
     tick();
     const timer = window.setInterval(tick, 30000);
     return () => window.clearInterval(timer);
-  }, [output.expiresAt]);
+  }, [output.expiresAt, t]);
 
   const copyLink = async () => {
     try {
@@ -79,17 +92,22 @@ export function ResultPanel({
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <div>
           <Pill tone="mint">
-            <Sparkles className="h-3 w-3" aria-hidden /> Sesi selesai
+            <Sparkles className="h-3 w-3" aria-hidden /> {t("result.done")}
           </Pill>
-          <h1 className="mt-3 text-2xl font-extrabold tracking-tight sm:text-3xl">Hasil kamu sudah siap</h1>
+          <h1 className="mt-3 text-2xl font-extrabold tracking-tight sm:text-3xl">{t("result.title")}</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Ruang {roomCode} · tautan aktif {expiresIn === "kedaluwarsa" ? "sudah habis" : `selama ${expiresIn}`}
+            {t("result.roomInfo", {
+              code: roomCode,
+              status: expired
+                ? t("result.linkGone")
+                : t("result.linkFor", { duration: expiresIn || t("result.expires.expired") }),
+            })}
           </p>
         </div>
         <div className="flex items-center gap-2">
           <Link href="/">
             <Button variant="ghost" size="sm">
-              <ArrowLeft className="h-4 w-4" aria-hidden /> Beranda
+              <ArrowLeft className="h-4 w-4" aria-hidden /> {t("result.home")}
             </Button>
           </Link>
         </div>
@@ -101,28 +119,30 @@ export function ResultPanel({
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={imageSrc}
-              alt="Hasil photostrip"
+              alt={t("result.image.alt")}
               className="mx-auto max-h-[70vh] w-auto max-w-full object-contain"
             />
           </div>
 
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <Button
-              onClick={() => void downloadAsset(imageSrc, `photobooth-${roomCode}.png`)}
+              onClick={() =>
+                void downloadAsset(frameVariant?.url ?? imageSrc, `firtwoall-photobooth-${roomCode}.png`)
+              }
               disabled={busy}
             >
-              <ImageDown className="h-4 w-4" aria-hidden /> Unduh PNG
+              <ImageDown className="h-4 w-4" aria-hidden /> {t("result.downloadPng")}
             </Button>
             {videoSrc ? (
               <Button
                 variant="secondary"
-                onClick={() => void downloadAsset(videoSrc, `photobooth-${roomCode}-boomerang.mp4`)}
+                onClick={() => void downloadAsset(videoSrc, `firtwoall-photobooth-${roomCode}-boomerang.mp4`)}
               >
-                <Film className="h-4 w-4" aria-hidden /> Unduh boomerang
+                <Film className="h-4 w-4" aria-hidden /> {t("result.downloadBoomerang")}
               </Button>
             ) : null}
             <span className="ml-auto inline-flex items-center gap-1.5 text-[11px] text-muted-foreground">
-              <Timer className="h-3 w-3" aria-hidden /> hilang otomatis setelah 24 jam
+              <Timer className="h-3 w-3" aria-hidden /> {t("result.autoDelete")}
             </span>
           </div>
 
@@ -131,16 +151,20 @@ export function ResultPanel({
               <video src={videoSrc} controls loop playsInline className="max-h-72 w-full" />
             </div>
           ) : null}
+
+          <VariantGallery
+            variants={variants}
+            roomCode={roomCode}
+            className="mt-5 border-t border-border/40 pt-5"
+          />
         </div>
 
         <div className="min-w-0 space-y-4">
           <div className="surface rounded-3xl p-5">
             <h2 className="flex items-center gap-2 text-sm font-bold">
-              <Share2 className="h-4 w-4 text-primary" aria-hidden /> Bagikan
+              <Share2 className="h-4 w-4 text-primary" aria-hidden /> {t("result.share.title")}
             </h2>
-            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-              Pindai QR dari PC untuk menyimpan foto langsung ke ponsel, atau kirim tautannya.
-            </p>
+            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{t("result.share.body")}</p>
 
             <QRCode value={shareUrl} size={176} className="mt-5" />
 
@@ -152,33 +176,30 @@ export function ResultPanel({
                 className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-border/60 px-3 text-[11px] font-semibold text-foreground/80 transition hover:border-primary/50 hover:text-foreground"
               >
                 {copied ? <Check className="h-3.5 w-3.5 text-mint" aria-hidden /> : <Copy className="h-3.5 w-3.5" aria-hidden />}
-                {copied ? "Tersalin" : "Salin"}
+                {copied ? t("result.copied") : t("result.copy")}
               </button>
             </div>
           </div>
 
           <div className="surface rounded-3xl p-5">
-            <h2 className="text-sm font-bold">Lanjutkan sesi</h2>
-            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-              Hasil saat ini tetap tersimpan di tautan di atas. Retake hanya mengulang slot yang dipilih.
-            </p>
+            <h2 className="text-sm font-bold">{t("result.continue.title")}</h2>
+            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{t("result.continue.body")}</p>
             <div className="mt-4 space-y-2">
               <Button className="w-full" variant="secondary" onClick={onRetake} disabled={!canRetake || busy}>
-                <RefreshCw className="h-4 w-4" aria-hidden /> Ulangi jepretan ({retakeLabel})
+                <RefreshCw className="h-4 w-4" aria-hidden /> {t("result.retake", { label: retakeLabel })}
               </Button>
               {isHost ? (
                 <Button className="w-full" variant="outline" onClick={onNewSession} disabled={busy}>
-                  <Download className="h-4 w-4" aria-hidden /> Mulai sesi baru
+                  <Download className="h-4 w-4" aria-hidden /> {t("result.newSession")}
                 </Button>
               ) : (
-                <p className="text-center text-[11px] text-muted-foreground">Host dapat memulai sesi baru dari perangkatnya.</p>
+                <p className="text-center text-[11px] text-muted-foreground">{t("result.hostOnly")}</p>
               )}
             </div>
           </div>
 
           <div className="rounded-3xl border border-border/50 bg-canvas p-4 text-[11px] leading-relaxed text-muted-foreground">
-            Foto diproses di perangkat peserta. Server hanya menyimpan hasil akhir sementara untuk tautan 24 jam,
-            lalu menghapusnya otomatis lewat lifecycle rule.
+            {t("result.privacy")}
           </div>
         </div>
       </div>

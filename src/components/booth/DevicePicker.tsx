@@ -2,6 +2,7 @@
 
 import { Camera, Mic, RefreshCw, SlidersHorizontal } from "lucide-react";
 import { Label, Select } from "@/components/ui";
+import { useI18n } from "@/lib/i18n/provider";
 import { cn } from "@/lib/utils";
 import type { DeviceOption } from "@/hooks/useLocalMedia";
 
@@ -28,12 +29,13 @@ export function DevicePicker({
   onRefresh,
   disabled,
 }: DevicePickerProps) {
+  const { t } = useI18n();
   return (
     <div className="space-y-4">
       <div>
         <Label hint={resolution ? `${resolution.width}×${resolution.height}` : undefined}>
           <span className="inline-flex items-center gap-1.5">
-            <Camera className="h-3 w-3" /> Kamera
+            <Camera className="h-3 w-3" /> {t("device.camera")}
           </span>
         </Label>
         <div className="flex gap-2">
@@ -41,9 +43,9 @@ export function DevicePicker({
             value={cameraId ?? ""}
             disabled={disabled || cameras.length === 0}
             onChange={(event) => onCamera(event.target.value)}
-            aria-label="Pilih kamera"
+            aria-label={t("device.cameraAria")}
           >
-            {cameras.length === 0 ? <option value="">Belum ada kamera</option> : null}
+            {cameras.length === 0 ? <option value="">{t("device.noCamera")}</option> : null}
             {cameras.map((camera, index) => (
               <option key={camera.deviceId || index} value={camera.deviceId}>
                 {camera.label}
@@ -53,7 +55,7 @@ export function DevicePicker({
           <button
             type="button"
             onClick={onRefresh}
-            aria-label="Muat ulang daftar perangkat"
+            aria-label={t("device.refreshAria")}
             className="grid size-11 shrink-0 place-items-center rounded-xl border border-border/70 bg-card text-muted-foreground transition hover:border-primary/50 hover:text-foreground"
           >
             <RefreshCw className="h-4 w-4" aria-hidden />
@@ -64,16 +66,16 @@ export function DevicePicker({
       <div>
         <Label>
           <span className="inline-flex items-center gap-1.5">
-            <Mic className="h-3 w-3" /> Mikrofon
+            <Mic className="h-3 w-3" /> {t("device.mic")}
           </span>
         </Label>
         <Select
           value={microphoneId ?? ""}
           disabled={disabled || microphones.length === 0}
           onChange={(event) => onMicrophone(event.target.value)}
-          aria-label="Pilih mikrofon"
+          aria-label={t("device.micAria")}
         >
-          {microphones.length === 0 ? <option value="">Belum ada mikrofon</option> : null}
+          {microphones.length === 0 ? <option value="">{t("device.noMic")}</option> : null}
           {microphones.map((mic, index) => (
             <option key={mic.deviceId || index} value={mic.deviceId}>
               {mic.label}
@@ -95,19 +97,25 @@ export interface UvcPanelProps {
 
 /** Hardware UVC controls (PRD 5.A — Session Pass only). */
 export function UvcPanel({ enabled, values, onChange, locked, onUnlock }: UvcPanelProps) {
+  const { t } = useI18n();
   if (!enabled) return null;
 
-  const rows: Array<{ key: keyof UvcPanelProps["values"]; label: string; min: number; max: number }> = [
-    { key: "zoom", label: "Zoom", min: 100, max: 400 },
-    { key: "exposure", label: "Exposure", min: 10, max: 500 },
-    { key: "whiteBalance", label: "White balance (K)", min: 2800, max: 7000 },
+  const rows: Array<{
+    key: keyof UvcPanelProps["values"];
+    label: string;
+    min: number;
+    max: number;
+  }> = [
+    { key: "zoom", label: t("uvc.zoom"), min: 100, max: 400 },
+    { key: "exposure", label: t("uvc.exposure"), min: 10, max: 500 },
+    { key: "whiteBalance", label: t("uvc.whiteBalance"), min: 2800, max: 7000 },
   ];
 
   return (
     <div className="relative rounded-2xl border border-border/60 bg-canvas p-4">
       <div className="mb-3 flex items-center justify-between">
         <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-          <SlidersHorizontal className="h-3 w-3" aria-hidden /> Kontrol UVC
+          <SlidersHorizontal className="h-3 w-3" aria-hidden /> {t("uvc.title")}
         </span>
         {locked ? (
           <button
@@ -115,7 +123,7 @@ export function UvcPanel({ enabled, values, onChange, locked, onUnlock }: UvcPan
             onClick={onUnlock}
             className="inline-flex h-9 items-center text-[11px] font-semibold text-pro hover:underline"
           >
-            Buka dengan Session Pass
+            {t("uvc.unlock")}
           </button>
         ) : null}
       </div>

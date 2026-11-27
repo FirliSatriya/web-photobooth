@@ -1,21 +1,24 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { MessageKey } from "./i18n/messages";
+import { t } from "./i18n/runtime";
 
 export interface BackdropPreset {
   id: string;
   name: string;
+  nameKey: MessageKey;
   colors: [string, string];
   style: "studio" | "gradient" | "spotlight" | "grid";
 }
 
 export const BACKDROPS: BackdropPreset[] = [
-  { id: "peach", name: "Peach Studio", colors: ["#f6c9b4", "#e9a18f"], style: "studio" },
-  { id: "mint", name: "Mint Room", colors: ["#bfe6d6", "#8ecdb4"], style: "studio" },
-  { id: "sky", name: "Sky Blue", colors: ["#bfd7f7", "#93b8ef"], style: "gradient" },
-  { id: "lilac", name: "Lilac", colors: ["#ded0f5", "#bfa9ea"], style: "gradient" },
-  { id: "noir", name: "Noir Studio", colors: ["#2b2b31", "#161619"], style: "spotlight" },
-  { id: "grid", name: "Graph Grid", colors: ["#1f3b57", "#122438"], style: "grid" },
+  { id: "peach", name: "Peach Studio", nameKey: "backdrops.peach", colors: ["#f6c9b4", "#e9a18f"], style: "studio" },
+  { id: "mint", name: "Mint Room", nameKey: "backdrops.mint", colors: ["#bfe6d6", "#8ecdb4"], style: "studio" },
+  { id: "sky", name: "Sky Blue", nameKey: "backdrops.sky", colors: ["#bfd7f7", "#93b8ef"], style: "gradient" },
+  { id: "lilac", name: "Lilac", nameKey: "backdrops.lilac", colors: ["#ded0f5", "#bfa9ea"], style: "gradient" },
+  { id: "noir", name: "Noir Studio", nameKey: "backdrops.noir", colors: ["#2b2b31", "#161619"], style: "spotlight" },
+  { id: "grid", name: "Graph Grid", nameKey: "backdrops.grid", colors: ["#1f3b57", "#122438"], style: "grid" },
 ];
 
 function paintBackdrop(
@@ -102,7 +105,7 @@ export function useVirtualBackdrop() {
     if (renderErrorRef.current) return;
     const message = cause instanceof Error ? cause.message : String(cause);
     renderErrorRef.current = message;
-    setError(`Segmentasi gagal: ${message}`);
+    setError(t("errors.segmentation", { message }));
     console.warn("[pb-backdrop]", message);
   }, []);
 
@@ -138,8 +141,8 @@ export function useVirtualBackdrop() {
       const message = cause instanceof Error ? cause.message : String(cause);
       setError(
         /model|fetch|404|failed to fetch/i.test(message)
-          ? "Model AI belum tersedia. Jalankan `node scripts/fetch-model.mjs` lalu muat ulang halaman."
-          : `Gagal memuat segmentasi: ${message}`,
+          ? t("errors.modelMissing")
+          : t("errors.segmentationLoad", { message }),
       );
       return false;
     } finally {
@@ -190,7 +193,7 @@ export function useVirtualBackdrop() {
 
       const mask = result.categoryMask;
       if (!mask) {
-        fail(new Error("category mask kosong"));
+        fail(new Error(t("errors.emptyMask")));
         return false;
       }
       let values: Float32Array;

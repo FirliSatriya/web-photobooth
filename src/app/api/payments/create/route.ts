@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getRoom, trackOrder } from "@/lib/server/store";
 import { SESSION_PASS_PRICE } from "@/lib/pricing";
+import { getTranslator } from "@/lib/i18n/server";
 
 export const dynamic = "force-dynamic";
 
@@ -11,6 +12,7 @@ interface SnapResponse {
 }
 
 export async function POST(request: Request) {
+  const { t } = await getTranslator();
   const body = (await request.json().catch(() => null)) as { code?: string } | null;
   if (!body?.code) return NextResponse.json({ error: "code required" }, { status: 400 });
 
@@ -55,7 +57,7 @@ export async function POST(request: Request) {
           gross_amount: SESSION_PASS_PRICE,
         },
         item_details: [
-          { id: "session-pass", price: SESSION_PASS_PRICE, quantity: 1, name: "Photobooth Session Pass" },
+          { id: "session-pass", price: SESSION_PASS_PRICE, quantity: 1, name: "FirTwoAll Photobooth Session Pass" },
         ],
         callbacks: { finish: `${appUrl}/room/${body.code}?paid=1` },
         expiry: { unit: "minutes", duration: 15 },
@@ -65,7 +67,7 @@ export async function POST(request: Request) {
     const data = (await response.json().catch(() => ({}))) as SnapResponse;
     if (!response.ok || !data.token) {
       return NextResponse.json(
-        { error: data.error_messages?.join(", ") ?? "Gagal membuat transaksi Midtrans" },
+        { error: data.error_messages?.join(", ") ?? t("errors.payment") },
         { status: 502 },
       );
     }
@@ -80,6 +82,6 @@ export async function POST(request: Request) {
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "unknown";
-    return NextResponse.json({ error: `Midtrans error: ${message}` }, { status: 502 });
+    return NextResponse.json({ error: t("errors.paymentProvider", { message }) }, { status: 502 });
   }
 }

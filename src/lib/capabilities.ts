@@ -1,3 +1,5 @@
+import type { MessageKey } from "./i18n/messages";
+
 export interface Capabilities {
   webgl2: boolean;
   offscreen: boolean;
@@ -48,11 +50,11 @@ export function supportsWebgl2(): boolean {
   return detectCapabilities().webgl2;
 }
 
-export function describeUnsupported(): string[] {
+export function describeUnsupported(): MessageKey[] {
   const capabilities = detectCapabilities();
-  const issues: string[] = [];
-  if (!capabilities.secureContext) issues.push("Halaman harus dibuka lewat HTTPS atau localhost.");
-  if (!capabilities.mediaDevices) issues.push("Peramban ini tidak mendukung akses kamera (getUserMedia).");
-  if (!capabilities.canvas2d) issues.push("Canvas 2D tidak tersedia.");
+  const issues: MessageKey[] = [];
+  if (!capabilities.secureContext) issues.push("capabilities.insecureContext");
+  if (!capabilities.mediaDevices) issues.push("capabilities.noMediaDevices");
+  if (!capabilities.canvas2d) issues.push("capabilities.noCanvas2d");
   return issues;
 }

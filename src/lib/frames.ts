@@ -1,4 +1,5 @@
 import type { FilterId, LayoutType, Tier } from "./types";
+import type { MessageKey } from "./i18n/messages";
 
 export interface FrameSpec {
   id: string;
@@ -13,7 +14,7 @@ export interface FrameSpec {
   accent: string;
   secondary: string;
   style: "classic" | "film" | "neon" | "retro" | "studio" | "bloom" | "mono" | "pop" | "noir";
-  description: string;
+  descriptionKey: MessageKey;
 }
 
 export const FRAMES: FrameSpec[] = [
@@ -29,7 +30,7 @@ export const FRAMES: FrameSpec[] = [
     accent: "#c8452f",
     secondary: "#d9cdb8",
     style: "classic",
-    description: "Strip krem hangat dengan aksen stempel merah.",
+    descriptionKey: "frames.classicCream.desc",
   },
   {
     id: "frame-mono-strip",
@@ -43,7 +44,7 @@ export const FRAMES: FrameSpec[] = [
     accent: "#111111",
     secondary: "#dededb",
     style: "mono",
-    description: "Bersih, tipografis, tanpa distraksi.",
+    descriptionKey: "frames.monoStrip.desc",
   },
   {
     id: "frame-retro-sun",
@@ -57,7 +58,7 @@ export const FRAMES: FrameSpec[] = [
     accent: "#d2492a",
     secondary: "#e9a53a",
     style: "retro",
-    description: "Kuning surya dengan garis jadul.",
+    descriptionKey: "frames.retroSun.desc",
   },
   {
     id: "frame-grid-paper",
@@ -71,7 +72,7 @@ export const FRAMES: FrameSpec[] = [
     accent: "#3a6b5b",
     secondary: "#d6cdbe",
     style: "studio",
-    description: "Grid netral untuk potret berdua.",
+    descriptionKey: "frames.gridPaper.desc",
   },
   {
     id: "frame-wide-linen",
@@ -85,7 +86,7 @@ export const FRAMES: FrameSpec[] = [
     accent: "#8a6a4b",
     secondary: "#d8d4c9",
     style: "studio",
-    description: "Dua potret lebar bertekstur linen.",
+    descriptionKey: "frames.wideLinen.desc",
   },
   {
     id: "frame-film-noir",
@@ -99,7 +100,7 @@ export const FRAMES: FrameSpec[] = [
     accent: "#e2483b",
     secondary: "#2a2a2a",
     style: "film",
-    description: "Strip film 35mm dengan perforasi dan date stamp.",
+    descriptionKey: "frames.filmNoir.desc",
   },
   {
     id: "frame-neon-night",
@@ -113,7 +114,7 @@ export const FRAMES: FrameSpec[] = [
     accent: "#4ef0d0",
     secondary: "#ff5fa2",
     style: "neon",
-    description: "Gradien neon untuk sesi malam.",
+    descriptionKey: "frames.neonNight.desc",
   },
   {
     id: "frame-bloom-grid",
@@ -127,7 +128,7 @@ export const FRAMES: FrameSpec[] = [
     accent: "#d95d7a",
     secondary: "#f0c9d3",
     style: "bloom",
-    description: "Grid bunga lembut dengan sudut membulat.",
+    descriptionKey: "frames.bloomGrid.desc",
   },
   {
     id: "frame-pop-wide",
@@ -141,7 +142,7 @@ export const FRAMES: FrameSpec[] = [
     accent: "#2f5bff",
     secondary: "#ff4d6d",
     style: "pop",
-    description: "Wide layout dengan blok warna pop art.",
+    descriptionKey: "frames.popWide.desc",
   },
   {
     id: "frame-fairy-night",
@@ -155,7 +156,7 @@ export const FRAMES: FrameSpec[] = [
     accent: "#ff8fc7",
     secondary: "#b79cf0",
     style: "neon",
-    description: "Langit galaxy ungu-pink dengan taburan bintang peri.",
+    descriptionKey: "frames.fairyNight.desc",
   },
 ];
 
@@ -172,13 +173,13 @@ export function defaultFrameForLayout(layout: LayoutType, tier: Tier): FrameSpec
   return candidates[0] ?? FRAMES[0];
 }
 
-export const FILTERS: Array<{ id: FilterId; name: string; isPremium: boolean }> = [
-  { id: "none", name: "Clean", isPremium: false },
-  { id: "mono", name: "Mono", isPremium: false },
-  { id: "vintage", name: "Vintage", isPremium: false },
-  { id: "cinematic", name: "Cinematic", isPremium: true },
-  { id: "dreamy", name: "Dreamy", isPremium: true },
-  { id: "grain", name: "Film Grain", isPremium: true },
+export const FILTERS: Array<{ id: FilterId; nameKey: MessageKey; isPremium: boolean }> = [
+  { id: "none", nameKey: "filters.clean", isPremium: false },
+  { id: "mono", nameKey: "filters.mono", isPremium: false },
+  { id: "vintage", nameKey: "filters.vintage", isPremium: false },
+  { id: "cinematic", nameKey: "filters.cinematic", isPremium: true },
+  { id: "dreamy", nameKey: "filters.dreamy", isPremium: true },
+  { id: "grain", nameKey: "filters.grain", isPremium: true },
 ];
 
 export function filterAvailable(id: FilterId, tier: Tier): boolean {

@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Progress as ProgressPrimitive } from "@/components/ui/progress";
 import { Switch } from "@/components/ui/switch";
+import { useI18n } from "@/lib/i18n/provider";
 
 /**
  * App-level design-system kit.
@@ -177,11 +178,12 @@ export function Toggle({
 }
 
 export function Progress({ value, className }: { value: number; className?: string }) {
+  const { t } = useI18n();
   return (
     <ProgressPrimitive
       value={Math.max(0, Math.min(100, value))}
       className={cn("h-1.5 bg-secondary", className)}
-      aria-label="Progres sesi"
+      aria-label={t("progress.aria")}
     />
   );
 }
@@ -203,9 +205,9 @@ export function Logo({ compact = false }: { compact?: boolean }) {
       </span>
       {!compact ? (
         <span className="text-[15px] font-bold tracking-tight text-foreground">
-          Photobooth<span className="text-lilac">.</span>
+          FirTwoAll<span className="text-lilac">.</span>
           <span className="ml-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-            remote
+            photobooth
           </span>
         </span>
       ) : null}

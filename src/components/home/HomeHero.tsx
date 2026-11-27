@@ -7,12 +7,14 @@ import { ArrowRight, Camera, Clock, Link2, QrCode, ShieldCheck, Sparkles, Star, 
 import { Button, Card, Pill } from "@/components/ui";
 import { FrameCanvas } from "@/components/FrameCanvas";
 import { getFrame, FRAMES } from "@/lib/frames";
+import { useI18n } from "@/lib/i18n/provider";
 import { normalizeRoomCode } from "@/lib/utils";
 
 const demoFrames = [FRAMES[7], FRAMES[9], FRAMES[0]];
 
 export function HomeHero() {
   const router = useRouter();
+  const { t } = useI18n();
   const [code, setCode] = useState("");
   const [active, setActive] = useState(0);
 
@@ -25,28 +27,25 @@ export function HomeHero() {
               <span className="absolute inline-flex size-full animate-ping rounded-full bg-primary/60" />
               <span className="relative inline-flex size-1.5 rounded-full bg-primary" />
             </span>
-            WebRTC · Dual-stream capture
+            {t("hero.badge")}
             <Star className="size-3 text-lilac" aria-hidden />
           </div>
 
           <h1 className="mt-6 text-balance text-[2.6rem] font-extrabold leading-[1.03] tracking-[-0.03em] text-foreground sm:text-6xl">
-            Foto bareng
+            {t("hero.title.line1")}
             <br />
             <span className="bg-gradient-to-r from-primary via-brand to-lilac bg-clip-text text-transparent">
-              walau beda kota.
+              {t("hero.title.line2")}
             </span>
           </h1>
 
-          <p className="mt-6 max-w-lg text-[15px] leading-relaxed text-muted-foreground">
-            Bilik photobooth virtual untuk 2–4 orang. Live preview gabungan, jepretan sinkron di bawah 50&nbsp;ms,
-            lalu hasilnya keluar tajam — bukan screenshot video yang buram.
-          </p>
+          <p className="mt-6 max-w-lg text-[15px] leading-relaxed text-muted-foreground">{t("hero.body")}</p>
 
           <div className="mt-8 flex flex-col gap-3 sm:flex-row">
             <Link href="/create" className="sm:w-auto">
               <Button size="lg" className="w-full animate-pulse-ring sm:w-auto">
                 <Camera className="size-4" aria-hidden />
-                Buat ruang gratis
+                {t("hero.cta.create")}
               </Button>
             </Link>
             <Button
@@ -55,7 +54,7 @@ export function HomeHero() {
               className="w-full sm:w-auto"
               onClick={() => router.push("/join")}
             >
-              Saya punya kode
+              {t("hero.cta.haveCode")}
               <ArrowRight className="size-4" aria-hidden />
             </Button>
           </div>
@@ -69,7 +68,7 @@ export function HomeHero() {
             }}
           >
             <label htmlFor="hero-room-code" className="sr-only">
-              Kode ruang
+              {t("hero.code.label")}
             </label>
             <input
               id="hero-room-code"
@@ -77,23 +76,23 @@ export function HomeHero() {
               onChange={(event) => setCode(normalizeRoomCode(event.target.value))}
               inputMode="numeric"
               autoComplete="one-time-code"
-              placeholder="Kode ruang 6 digit"
+              placeholder={t("hero.code.placeholder")}
               className="w-full rounded-xl bg-transparent px-3 py-2 text-sm tracking-[0.28em] text-foreground placeholder:tracking-normal placeholder:text-muted-foreground focus-visible:outline-none"
             />
             <Button type="submit" size="sm" variant="secondary" disabled={code.length !== 6}>
-              Masuk
+              {t("hero.code.submit")}
             </Button>
           </form>
 
           <ul className="mt-7 flex flex-wrap gap-x-6 gap-y-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
             <li className="inline-flex items-center gap-1.5">
-              <ShieldCheck className="size-3.5 text-lilac" aria-hidden /> Tanpa instal
+              <ShieldCheck className="size-3.5 text-lilac" aria-hidden /> {t("hero.trust.noInstall")}
             </li>
             <li className="inline-flex items-center gap-1.5">
-              <Clock className="size-3.5 text-lilac" aria-hidden /> Hasil hilang 24 jam
+              <Clock className="size-3.5 text-lilac" aria-hidden /> {t("hero.trust.expires")}
             </li>
             <li className="inline-flex items-center gap-1.5">
-              <Users className="size-3.5 text-lilac" aria-hidden /> 2–4 orang
+              <Users className="size-3.5 text-lilac" aria-hidden /> {t("hero.trust.people")}
             </li>
           </ul>
         </div>
@@ -112,7 +111,7 @@ export function HomeHero() {
                   <button
                     key={frame.id}
                     onClick={() => setActive(index)}
-                    aria-label={`Lihat frame ${frame.name}`}
+                    aria-label={t("hero.preview.viewFrame", { name: frame.name })}
                     aria-pressed={active === index}
                     className="tap grid place-items-center rounded-full"
                   >
@@ -135,15 +134,15 @@ export function HomeHero() {
                       <div className="absolute left-1/2 top-[44%] size-8 -translate-x-1/2 -translate-y-1/2 rounded-full bg-accent/45" />
                       <div className="absolute left-1/2 top-[72%] h-12 w-16 -translate-x-1/2 rounded-t-full bg-accent/30" />
                       <span className="absolute bottom-2 left-2 rounded-md bg-scrim/20 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.1em] text-scrim backdrop-blur">
-                        {cell === 0 ? "Kamu" : "Tamu"}
+                        {cell === 0 ? t("hero.preview.you") : t("hero.preview.guest")}
                       </span>
                       <span className="absolute right-2 top-2 size-1.5 rounded-full bg-mint" />
                     </div>
                   ))}
                 </div>
                 <div className="flex items-center justify-between border-t border-scrim/15 px-3 py-2 text-[10px] font-semibold uppercase tracking-[0.12em] text-scrim/75">
-                  <span>2 peserta</span>
-                  <span className="text-mint">sync 18 ms</span>
+                  <span>{t("hero.preview.people")}</span>
+                  <span className="text-mint">{t("hero.preview.sync", { ms: 18 })}</span>
                 </div>
               </div>
 
@@ -159,7 +158,7 @@ export function HomeHero() {
 
             <div className="mt-3 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
               <span className="inline-flex items-center gap-1.5">
-                <QrCode className="h-3.5 w-3.5 text-lilac" /> Unduh di HP lewat QR
+                <QrCode className="h-3.5 w-3.5 text-lilac" /> {t("hero.preview.qr")}
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <Link2 className="h-3.5 w-3.5 text-lilac" /> {getFrame(demoFrames[active].id).name}
@@ -171,14 +170,16 @@ export function HomeHero() {
             <div className="flex items-center gap-2.5">
               <Sparkles className="h-4 w-4 text-primary" />
               <p className="text-xs text-muted-foreground">
-                Frame favorit berganti tiap minggu — mulai dari <span className="text-foreground">Rp 12.000</span> per sesi.
+                {t("hero.tip.prefix")}
+                <span className="text-foreground">{t("hero.tip.price")}</span>
+                {t("hero.tip.suffix")}
               </p>
             </div>
             <Link
               href="#frame"
               className="shrink-0 text-[11px] uppercase tracking-[0.14em] text-muted-foreground transition hover:text-primary"
             >
-              Lihat
+              {t("hero.tip.view")}
             </Link>
           </div>
         </div>

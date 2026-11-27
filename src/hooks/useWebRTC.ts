@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { t } from "@/lib/i18n/runtime";
 import type { PeerInfo, SignalMessage } from "@/lib/types";
 
 export interface RemotePeer {
@@ -83,7 +84,7 @@ export function useWebRTC(options: UseWebRTCOptions): UseWebRTC {
         {
           info: {
             peerId,
-            name: meta?.name ?? "Tamu",
+            name: meta?.name ?? t("peer.guest"),
             isHost: meta?.isHost ?? false,
             mirrored: meta?.mirrored ?? false,
             joinedAt: Date.now(),

@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, ExternalLink, Smartphone } from "lucide-react";
 import { describeUnsupported, detectCapabilities } from "@/lib/capabilities";
+import { useI18n } from "@/lib/i18n/provider";
+import type { MessageKey } from "@/lib/i18n/messages";
 import { isInAppBrowser } from "@/lib/utils";
 import { Button, Pill } from "@/components/ui";
 
@@ -13,7 +15,8 @@ import { Button, Pill } from "@/components/ui";
  * of the URL, instead of letting the camera prompt fail silently.
  */
 export function AppGate({ children }: { children: React.ReactNode }) {
-  const [state, setState] = useState<{ inApp: boolean; issues: string[]; webcodecs: boolean } | null>(null);
+  const { t } = useI18n();
+  const [state, setState] = useState<{ inApp: boolean; issues: MessageKey[]; webcodecs: boolean } | null>(null);
   const [dismissed, setDismissed] = useState(false);
 
   useEffect(() => {
@@ -37,15 +40,13 @@ export function AppGate({ children }: { children: React.ReactNode }) {
     <div className="mx-auto flex min-h-dvh w-full max-w-lg flex-col justify-center px-5 py-12">
       <div className="surface rounded-3xl p-7">
         <Pill tone="warn">
-          <AlertTriangle className="h-3 w-3" aria-hidden /> Perlu perhatian
+          <AlertTriangle className="h-3 w-3" aria-hidden /> {t("gate.attention")}
         </Pill>
         <h1 className="mt-4 text-2xl font-extrabold tracking-tight">
-          {state.inApp ? "Buka di browser sungguhan" : "Peramban belum didukung penuh"}
+          {state.inApp ? t("gate.inApp.title") : t("gate.unsupported.title")}
         </h1>
         <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-          {state.inApp
-            ? "Browser bawaan Instagram/TikTok/LINE memblokir akses kamera dan WebCodecs. Salin tautan ini lalu buka di Safari atau Chrome."
-            : "Sebagian fitur inti tidak tersedia di peramban ini."}
+          {state.inApp ? t("gate.inApp.body") : t("gate.unsupported.body")}
         </p>
 
         {state.issues.length > 0 ? (
@@ -53,7 +54,7 @@ export function AppGate({ children }: { children: React.ReactNode }) {
             {state.issues.map((issue) => (
               <li key={issue} className="flex gap-2.5">
                 <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-warn" />
-                {issue}
+                {t(issue)}
               </li>
             ))}
           </ul>
@@ -61,8 +62,7 @@ export function AppGate({ children }: { children: React.ReactNode }) {
 
         {!state.webcodecs ? (
           <p className="mt-5 rounded-2xl border border-border/60 bg-canvas p-3 text-xs leading-relaxed text-muted-foreground">
-            Video boomerang (MP4) butuh WebCodecs. Foto tetap bisa diambil dan diunduh sebagai PNG, dan filter
-            otomatis turun ke Canvas 2D jika WebGL2 tidak tersedia.
+            {t("gate.webcodecsNote")}
           </p>
         ) : null}
 
@@ -78,20 +78,20 @@ export function AppGate({ children }: { children: React.ReactNode }) {
                 void navigator.clipboard?.writeText(url);
               }}
             >
-              Salin tautan
+              {t("gate.copy")}
             </Button>
             <Button
               variant="outline"
               className="w-full"
               onClick={() => window.open(url, "_blank", "noopener,noreferrer")}
             >
-              Coba buka di luar
+              {t("gate.openOutside")}
               <ExternalLink className="h-4 w-4" aria-hidden />
             </Button>
           </div>
           {!isFatal ? (
             <Button variant="ghost" className="w-full" onClick={() => setDismissed(true)}>
-              Lanjut saja (fitur terbatas)
+              {t("gate.continue")}
             </Button>
           ) : null}
         </div>

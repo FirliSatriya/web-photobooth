@@ -1,4 +1,5 @@
-import { composePhoto, type ComposeInput } from "../compose";
+import { composePhoto, composeSingleShot, type ComposeInput } from "../compose";
+import { buildMontage, type MontageFormat, type MontageStyle } from "../montage";
 import type { FilterId, LayoutType, Tier } from "../types";
 import type { FrameSpec } from "../frames";
 
@@ -8,6 +9,19 @@ export interface ComposeRequest {
   input: Omit<ComposeInput, "shots"> & {
     shots: Array<Record<string, { bitmap: ImageBitmap }>>;
   };
+}
+
+/** One separate jepretan rendered without the strip frame. */
+export interface SingleShotRequest {
+  id: string;
+  kind: "shot";
+  participantIds: string[];
+  photos: Record<string, { bitmap: ImageBitmap }>;
+  filter: FilterId;
+  longEdge: number;
+  background?: string;
+  mime?: "image/png" | "image/jpeg";
+  quality?: number;
 }
 
 export interface EncodeRequest {
@@ -21,17 +35,32 @@ export interface EncodeRequest {
   pingPong?: boolean;
 }
 
+/** Slideshow / GIF built from the session stills (see lib/montage.ts). */
+export interface MontageRequest {
+  id: string;
+  kind: "montage";
+  width: number;
+  height: number;
+  durationMs: number;
+  fps: number;
+  format: MontageFormat;
+  style: MontageStyle;
+  images: ImageBitmap[];
+}
+
 export interface WorkerError {
   id: string;
   kind: "error";
   message: string;
 }
 
-export type WorkerRequest = ComposeRequest | EncodeRequest;
+export type WorkerRequest = ComposeRequest | SingleShotRequest | EncodeRequest | MontageRequest;
 
 export type ComposeSuccess = { id: string; kind: "compose"; blob: Blob };
+export type SingleShotSuccess = { id: string; kind: "shot"; blob: Blob };
 export type EncodeSuccess = { id: string; kind: "encode"; buffer: ArrayBuffer; mime: string };
-export type WorkerResponse = ComposeSuccess | EncodeSuccess | WorkerError;
+export type MontageSuccess = { id: string; kind: "montage"; buffer: ArrayBuffer; mime: string };
+export type WorkerResponse = ComposeSuccess | SingleShotSuccess | EncodeSuccess | MontageSuccess | WorkerError;
 
 const scope = self as unknown as DedicatedWorkerGlobalScope;
 
@@ -63,6 +92,30 @@ async function handleCompose(request: ComposeRequest): Promise<ComposeSuccess> {
   }
 
   return { id: request.id, kind: "compose", blob };
+}
+
+async function handleSingleShot(request: SingleShotRequest): Promise<SingleShotSuccess> {
+  const photos: Record<string, { source: ImageBitmap; width: number; height: number }> = {};
+  for (const [participantId, value] of Object.entries(request.photos)) {
+    photos[participantId] = {
+      source: value.bitmap,
+      width: value.bitmap.width,
+      height: value.bitmap.height,
+    };
+  }
+
+  const blob = await composeSingleShot({
+    participantIds: request.participantIds,
+    photos,
+    filter: request.filter,
+    longEdge: request.longEdge,
+    background: request.background,
+    mime: request.mime,
+    quality: request.quality,
+  });
+
+  for (const value of Object.values(request.photos)) value.bitmap.close();
+  return { id: request.id, kind: "shot", blob };
 }
 
 async function handleEncode(request: EncodeRequest): Promise<EncodeSuccess> {
@@ -159,9 +212,37 @@ async function handleEncode(request: EncodeRequest): Promise<EncodeSuccess> {
   };
 }
 
+async function handleMontage(request: MontageRequest): Promise<MontageSuccess> {
+  try {
+    const result = await buildMontage({
+      images: request.images,
+      width: request.width,
+      height: request.height,
+      durationMs: request.durationMs,
+      fps: request.fps,
+      format: request.format,
+      style: request.style,
+    });
+    const buffer = result.bytes.buffer.slice(
+      result.bytes.byteOffset,
+      result.bytes.byteOffset + result.bytes.byteLength,
+    ) as ArrayBuffer;
+    return { id: request.id, kind: "montage", buffer, mime: result.mime };
+  } finally {
+    for (const bitmap of request.images) bitmap.close();
+  }
+}
+
 scope.addEventListener("message", (event: MessageEvent<WorkerRequest>) => {
   const request = event.data;
-  const run = request.kind === "compose" ? handleCompose(request) : handleEncode(request);
+  const run =
+    request.kind === "compose"
+      ? handleCompose(request)
+      : request.kind === "shot"
+        ? handleSingleShot(request)
+        : request.kind === "montage"
+          ? handleMontage(request)
+          : handleEncode(request);
   run
     .then((response) => {
       scope.postMessage(response);

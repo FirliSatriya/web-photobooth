@@ -339,7 +339,7 @@ export function drawFrameOrnaments(
     spacedText(ctx, "POP!", cx, cy + caption.h * 0.46, titleSize * 0.05);
   } else {
     ctx.font = `600 ${titleSize * 0.82}px ${SANS}`;
-    spacedText(ctx, "REMOTE PHOTOBOOTH", cx, cy + caption.h * 0.45, titleSize * 0.14);
+    spacedText(ctx, "FIRTWOALL", cx, cy + caption.h * 0.45, titleSize * 0.14);
   }
 
   // date stamp / room code row
@@ -380,7 +380,7 @@ function drawWatermark(ctx: Canvas2D, geo: Geometry, frame: FrameSpec) {
   ctx.fillStyle = "rgba(255,255,255,0.82)";
   ctx.strokeStyle = "rgba(0,0,0,0.28)";
   ctx.lineWidth = Math.max(1, unit * 1.2);
-  const text = "photobooth.web";
+  const text = "FirTwoAll Photobooth";
   ctx.textAlign = "right";
   const x = geo.width - geo.padding * 0.8;
   const y = geo.height - geo.padding * 0.45;
@@ -443,8 +443,7 @@ export function shade(hex: string, amount: number): string {
 }
 
 /** Composes the final photo (used from the Web Worker, see compose.worker.ts). */
-export async function composePhoto(input: ComposeInput): Promise<Blob> {
-  const participantCount = Math.max(1, input.participantIds.length);
+export async function composePhoto(input: ComposeInput): Promise<Blob> {  const participantCount = Math.max(1, input.participantIds.length);
   const geo = getGeometry(input.layout, participantCount, input.longEdge);
   const canvas = makeCanvas(geo.width, geo.height);
   const ctx = ctx2d(canvas);
@@ -538,10 +537,129 @@ export async function composePhoto(input: ComposeInput): Promise<Blob> {
   if (canvas instanceof OffscreenCanvas) {
     return canvas.convertToBlob({ type: "image/png" });
   }
-  return new Promise<Blob>((resolve, reject) => {
-    canvas.toBlob((blob) => {
-      if (blob) resolve(blob);
-      else reject(new Error("Failed to encode canvas"));
-    }, "image/png");
+  if (typeof HTMLCanvasElement !== "undefined" && canvas instanceof HTMLCanvasElement) {
+    return new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob((blob: Blob | null) => {
+        if (blob) resolve(blob);
+        else reject(new Error("Failed to encode canvas"));
+      }, "image/png");
+    });
+  }
+  throw new Error("Failed to encode canvas");
+}
+
+export interface SingleShotInput {
+  /** participants visible in this shot, in display order */
+  participantIds: string[];
+  photos: Record<string, PhotoLike | undefined>;
+  filter: FilterId;
+  longEdge: number;
+  /** optional pastel paper colour; omitted => transparent-free clean matte */
+  background?: string;
+  /** JPEG keeps the per-shot files small enough for a phone to pull over 4G */
+  mime?: "image/png" | "image/jpeg";
+  quality?: number;
+}
+
+/**
+ * Renders one jepretan on its own (no strip frame, no caption). Used for the
+ * "hasil per foto" QR versions so a phone can grab a single moment without the
+ * combined strip.
+ */
+export async function composeSingleShot(input: SingleShotInput): Promise<Blob> {
+  const count = Math.max(1, Math.min(4, input.participantIds.length));
+  const cols = count >= 2 ? 2 : 1;
+  const rows = Math.ceil(count / cols);
+
+  // Nominal 3:4 cells (same aspect as the camera slots) are laid out first, then
+  // scaled so the finished file's long edge matches `longEdge`.
+  const gap = Math.round(input.longEdge * 0.012);
+  const border = Math.round(input.longEdge * 0.018);
+  const rawWidth = cols * 1200 + (cols - 1) * gap + border * 2;
+  const rawHeight = rows * 1600 + (rows - 1) * gap + border * 2;
+  const scale = input.longEdge / Math.max(rawWidth, rawHeight);
+  const cellW = Math.round(1200 * scale);
+  const cellH = Math.round(1600 * scale);
+  const cellGap = Math.round(gap * scale);
+  const cellBorder = Math.round(border * scale);
+  const width = cols * cellW + (cols - 1) * cellGap + cellBorder * 2;
+  const height = rows * cellH + (rows - 1) * cellGap + cellBorder * 2;
+
+  const canvas = makeCanvas(width, height);
+  const ctx = ctx2d(canvas);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  ctx.fillStyle = input.background ?? "#111114";
+  ctx.fillRect(0, 0, width, height);
+
+  const surface = new FilterSurface(width, height, makeCanvas(width, height));
+  const scratch = makeCanvas(width, height);
+  const scratchCtx = ctx2d(scratch);
+  const radius = Math.round(cellW * 0.028);
+
+  input.participantIds.slice(0, count).forEach((participantId, index) => {
+    const col = index % cols;
+    const row = Math.floor(index / cols);
+    const cell: Rect = {
+      x: cellBorder + col * (cellW + cellGap),
+      y: cellBorder + row * (cellH + cellGap),
+      w: cellW,
+      h: cellH,
+    };
+    ctx.save();
+    roundRectPath(ctx, cell.x, cell.y, cell.w, cell.h, radius);
+    ctx.clip();
+
+    const photo = input.photos[participantId];
+    if (!photo) {
+      const bg = ctx.createLinearGradient(cell.x, cell.y, cell.x + cell.w, cell.y + cell.h);
+      bg.addColorStop(0, "rgba(255,255,255,0.14)");
+      bg.addColorStop(1, "rgba(255,255,255,0.04)");
+      ctx.fillStyle = bg;
+      ctx.fillRect(cell.x, cell.y, cell.w, cell.h);
+      ctx.restore();
+      return;
+    }
+
+    scratchCtx.clearRect(0, 0, width, height);
+    scratchCtx.imageSmoothingQuality = "high";
+    drawCover(scratchCtx, photo.source, photo.width, photo.height, cell.x, cell.y, cell.w, cell.h);
+
+    if (input.filter !== "none" && surface.render(scratch, input.filter)) {
+      ctx.drawImage(surface.canvas, cell.x, cell.y, cell.w, cell.h, cell.x, cell.y, cell.w, cell.h);
+      ctx.restore();
+      return;
+    }
+    if (input.filter !== "none") {
+      // Canvas 2D fallback for the same grade; reset before restoring the clip.
+      ctx.filter = FILTER_CSS[input.filter];
+      ctx.drawImage(scratch, cell.x, cell.y, cell.w, cell.h, cell.x, cell.y, cell.w, cell.h);
+      ctx.filter = "none";
+      ctx.restore();
+      return;
+    }
+    ctx.drawImage(scratch, cell.x, cell.y, cell.w, cell.h, cell.x, cell.y, cell.w, cell.h);
+    ctx.restore();
   });
+
+  void surface;
+
+  const mime = input.mime ?? "image/png";
+  const quality = input.quality ?? 0.92;
+  if (canvas instanceof OffscreenCanvas) {
+    return canvas.convertToBlob({ type: mime, quality });
+  }
+  if (typeof HTMLCanvasElement !== "undefined" && canvas instanceof HTMLCanvasElement) {
+    return new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob(
+        (blob: Blob | null) => {
+          if (blob) resolve(blob);
+          else reject(new Error("Failed to encode canvas"));
+        },
+        mime,
+        quality,
+      );
+    });
+  }
+  throw new Error("Failed to encode canvas");
 }

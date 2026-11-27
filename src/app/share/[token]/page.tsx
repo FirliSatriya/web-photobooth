@@ -1,29 +1,57 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { headers } from "next/headers";
 import { Clock, Lock, Sparkles } from "lucide-react";
 import { Button, Logo, Pill } from "@/components/ui";
 import { QRCode } from "@/components/booth/QRCode";
 import { ShareActions } from "@/components/booth/ShareActions";
+import { VariantGallery } from "@/components/booth/VariantGallery";
+import { getTranslator } from "@/lib/i18n/server";
+import { INTL_TAG } from "@/lib/i18n/config";
 import { getOutputRecord } from "@/lib/server/store";
+import { deriveVariants, variantFilename, variantSpec } from "@/lib/variants";
+import type { OutputVariant, OutputVariantKind } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 const APP_URL = process.env.NEXT_PUBLIC_APP_URL ?? "";
 
+/**
+ * The share page is reached from a phone that scanned a QR, so the origin must
+ * always be absolute. `NEXT_PUBLIC_APP_URL` wins when configured, otherwise the
+ * request host is used (works on previews and localhost).
+ */
+async function resolveOrigin(): Promise<string> {
+  if (APP_URL) return APP_URL;
+  try {
+    const store = await headers();
+    const host = store.get("x-forwarded-host") ?? store.get("host");
+    if (!host) return "";
+    const proto = store.get("x-forwarded-proto") ?? "https";
+    return `${proto}://${host}`;
+  } catch {
+    return "";
+  }
+}
+
 export async function generateMetadata({ params }: { params: Promise<{ token: string }> }): Promise<Metadata> {
   const { token } = await params;
+  const { t } = await getTranslator();
   const record = await getOutputRecord(token);
   if (!record) {
-    return { title: "Tautan sudah kedaluwarsa — Remote Photobooth", robots: { index: false, follow: false } };
+    return { title: t("share.meta.expiredTitle"), robots: { index: false, follow: false } };
   }
-  const absolute = (url: string) => (/^https?:\/\//i.test(url) ? url : `${APP_URL}${url}`);
+  // Open Graph crawlers need an absolute image URL; fall back to the request
+  // host when NEXT_PUBLIC_APP_URL is not configured.
+  const origin = await resolveOrigin();
+  const absolute = (url: string) => (/^https?:\/\//i.test(url) ? url : `${origin}${url}`);
   return {
-    title: "Photostrip dari Remote Photobooth",
-    description: "Foto bareng walau beda kota. Tautan ini aktif selama 24 jam.",
+    title: t("share.meta.title"),
+    description: t("share.meta.description"),
     openGraph: {
-      title: "Photostrip dari Remote Photobooth",
-      description: "Foto bareng walau beda kota.",
+      title: t("share.meta.title"),
+      description: t("share.meta.ogDescription"),
       images: [{ url: absolute(record.imageUrl) }],
       type: "website",
     },
@@ -33,6 +61,7 @@ export async function generateMetadata({ params }: { params: Promise<{ token: st
 
 export default async function SharePage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
+  const { locale, t } = await getTranslator();
   const record = await getOutputRecord(token);
 
   if (!record) {
@@ -46,23 +75,42 @@ export default async function SharePage({ params }: { params: Promise<{ token: s
         </header>
         <div className="relative z-10 mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center gap-4 px-5 pb-20 text-center">
           <Lock className="h-6 w-6 text-muted-foreground" aria-hidden />
-          <h1 className="text-2xl font-semibold tracking-tight">Tautan sudah kedaluwarsa</h1>
-          <p className="text-sm leading-relaxed text-muted-foreground">
-            Semua hasil disimpan maksimal 24 jam lalu dihapus otomatis. Minta host membuat sesi baru untuk
-            photostrip berikutnya.
-          </p>
+          <h1 className="text-2xl font-semibold tracking-tight">{t("share.expired.title")}</h1>
+          <p className="text-sm leading-relaxed text-muted-foreground">{t("share.expired.body")}</p>
           <Link href="/create" className="mt-2">
-            <Button size="lg">Buat ruang baru</Button>
+            <Button size="lg">{t("share.expired.cta")}</Button>
           </Link>
         </div>
       </main>
     );
   }
 
-  const absolute = (url: string) => (/^https?:\/\//i.test(url) ? url : `${APP_URL}${url}`);
+  const origin = await resolveOrigin();
+  const absolute = (url: string) => (/^https?:\/\//i.test(url) ? url : `${origin}${url}`);
   const imageUrl = absolute(record.imageUrl);
   const videoUrl = record.videoUrl ? absolute(record.videoUrl) : null;
-  const pageUrl = `${APP_URL}/share/${token}`;
+  const pageUrl = `${origin}/share/${token}`;
+  const variants: OutputVariant[] = deriveVariants(
+    {
+      imageUrl: record.imageUrl,
+      videoUrl: record.videoUrl,
+      variants: Object.entries(record.assets)
+        .map(([id, asset]) => {
+          const spec = variantSpec(id);
+          if (!spec) return null;
+          return {
+            id,
+            label: spec.label,
+            kind: spec.kind as OutputVariantKind,
+            mime: asset.type || spec.mime,
+            url: asset.url,
+            filename: variantFilename(record.roomCode, id),
+          } satisfies OutputVariant;
+        })
+        .filter((entry): entry is OutputVariant => entry !== null),
+    },
+    { roomCode: record.roomCode, baseUrl: origin },
+  );
   const expires = new Date(record.expiresAt);
   const hoursLeft = Math.max(0, Math.round((record.expiresAt - Date.now()) / 3600000));
 
@@ -75,7 +123,8 @@ export default async function SharePage({ params }: { params: Promise<{ token: s
           <Logo />
         </Link>
         <Pill tone="live">
-          <Clock className="h-3 w-3" /> {hoursLeft > 0 ? `${hoursLeft} jam lagi` : "segera berakhir"}
+          <Clock className="h-3 w-3" />{" "}
+          {hoursLeft > 0 ? t("share.expiry.hours", { hours: hoursLeft }) : t("share.expiry.soon")}
         </Pill>
       </header>
 
@@ -85,7 +134,7 @@ export default async function SharePage({ params }: { params: Promise<{ token: s
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={imageUrl}
-              alt="Photostrip hasil sesi"
+              alt={t("share.image.alt")}
               className="mx-auto max-h-[76vh] w-auto max-w-full object-contain"
             />
           </div>
@@ -99,12 +148,12 @@ export default async function SharePage({ params }: { params: Promise<{ token: s
         <div className="min-w-0 space-y-4">
           <div className="surface rounded-3xl p-5">
             <Pill>
-              <Sparkles className="h-3 w-3" /> Hasil sesi
+              <Sparkles className="h-3 w-3" /> {t("share.pill")}
             </Pill>
-            <h1 className="mt-3 text-2xl font-semibold tracking-tight">Photostrip kamu</h1>
+            <h1 className="mt-3 text-2xl font-semibold tracking-tight">{t("share.title")}</h1>
             <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
-              Simpan sekarang — tautan ini hilang otomatis pada{" "}
-              {expires.toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" })}.
+              {t("share.body.prefix")}
+              {expires.toLocaleString(INTL_TAG[locale], { dateStyle: "medium", timeStyle: "short" })}.
             </p>
 
             <div className="mt-5">
@@ -112,21 +161,22 @@ export default async function SharePage({ params }: { params: Promise<{ token: s
                 shareUrl={pageUrl}
                 imageUrl={imageUrl}
                 videoUrl={videoUrl}
-                filename={`photobooth-${record.token.slice(0, 6)}`}
+                filename={`firtwoall-photobooth-${record.token.slice(0, 6)}`}
               />
             </div>
           </div>
 
           <div className="surface rounded-3xl p-5">
-            <h2 className="text-sm font-medium">Buka di ponsel</h2>
-            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">Pindai untuk menyimpan langsung ke galeri HP.</p>
+            <VariantGallery variants={variants} roomCode={record.roomCode} />
+          </div>
+
+          <div className="surface rounded-3xl p-5">
+            <h2 className="text-sm font-medium">{t("share.mobile.title")}</h2>
+            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{t("share.mobile.body")}</p>
             <QRCode value={pageUrl} size={176} className="mt-4" />
           </div>
 
-          <p className="px-1 text-[11px] leading-relaxed text-muted-foreground">
-            Privasi: server hanya menyimpan hasil akhir, bukan rekaman kamera. Objek dihapus otomatis lewat lifecycle
-            rule 24 jam.
-          </p>
+          <p className="px-1 text-[11px] leading-relaxed text-muted-foreground">{t("share.privacy")}</p>
         </div>
       </section>
     </main>

@@ -7,12 +7,14 @@ import {
   unlockRoom,
   updateRoom,
 } from "@/lib/server/store";
+import { getTranslator } from "@/lib/i18n/server";
 
 export const dynamic = "force-dynamic";
 
 export async function POST() {
+  const { t } = await getTranslator();
   try {
-    const room = await createRoom();
+    const room = await createRoom(t);
     const origin = process.env.NEXT_PUBLIC_APP_URL ?? "";
     return NextResponse.json({
       room: toPublicRoom(room),

@@ -3,6 +3,7 @@
 import { Check, Lock } from "lucide-react";
 import { FrameCanvas } from "@/components/FrameCanvas";
 import { FRAMES, FILTERS, filterAvailable } from "@/lib/frames";
+import { useI18n } from "@/lib/i18n/provider";
 import { LAYOUTS, type FilterId, type LayoutType, type Tier } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -29,10 +30,15 @@ export function FramePicker({
   onFilter,
   onUnlock,
 }: FramePickerProps) {
+  const { t } = useI18n();
+  const activeLayout = LAYOUTS.find((item) => item.id === layout);
+
   return (
     <div className="space-y-6">
       <section>
-        <h3 className="mb-2.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">Tata letak</h3>
+        <h3 className="mb-2.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+          {t("picker.layout")}
+        </h3>
         <div className="grid grid-cols-3 gap-2">
           {LAYOUTS.map((item) => (
             <button
@@ -48,20 +54,25 @@ export function FramePicker({
               )}
             >
               <LayoutGlyph layout={item.id} />
-              <span className="mt-2 block text-[11px] font-semibold">{item.label}</span>
+              <span className="mt-2 block text-[11px] font-semibold">{t(item.labelKey)}</span>
             </button>
           ))}
         </div>
-        <p className="mt-2 text-[11px] text-muted-foreground">
-          {LAYOUTS.find((item) => item.id === layout)?.hint} · {LAYOUTS.find((item) => item.id === layout)?.shots} jepretan
-        </p>
+        {activeLayout ? (
+          <p className="mt-2 text-[11px] text-muted-foreground">
+            {t("picker.layoutShots", {
+              hint: t(activeLayout.hintKey),
+              shots: activeLayout.shots,
+            })}
+          </p>
+        ) : null}
       </section>
 
       <section>
         <h3 className="mb-2.5 flex items-baseline justify-between text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
-          Bingkai
+          {t("picker.frames")}
           <span className="font-normal normal-case tracking-normal text-muted-foreground/90">
-            {FRAMES.filter((frame) => frame.layout === layout).length} untuk layout ini
+            {t("picker.framesForLayout", { count: FRAMES.filter((frame) => frame.layout === layout).length })}
           </span>
         </h3>
         <div className="grid max-h-[326px] grid-cols-3 gap-2 overflow-y-auto pr-1">
@@ -75,7 +86,7 @@ export function FramePicker({
                 type="button"
                 onClick={() => (locked ? onUnlock() : onFrame(frame.id))}
                 aria-pressed={active}
-                aria-label={`${frame.name}${locked ? " — terkunci, butuh Session Pass" : ""}`}
+                aria-label={locked ? t("picker.frameLockedAria", { name: frame.name }) : frame.name}
                 className={cn(
                   "group relative overflow-hidden rounded-2xl border text-left transition",
                   active
@@ -102,13 +113,13 @@ export function FramePicker({
             );
           })}
         </div>
-        <p className="mt-2 text-[11px] text-muted-foreground">
-          Bingkai yang diredupkan milik layout lain — pilih tata letaknya dulu.
-        </p>
+        <p className="mt-2 text-[11px] text-muted-foreground">{t("picker.wrongLayoutNote")}</p>
       </section>
 
       <section>
-        <h3 className="mb-2.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">Filter</h3>
+        <h3 className="mb-2.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+          {t("picker.filter")}
+        </h3>
         <div className="flex flex-wrap gap-2">
           {FILTERS.map((item) => {
             const locked = !filterAvailable(item.id, tier);
@@ -126,7 +137,7 @@ export function FramePicker({
                 )}
               >
                 <span className={cn("size-3 rounded-full border border-border", filterSwatch(item.id))} aria-hidden />
-                {item.name}
+                {t(item.nameKey)}
                 {locked ? <Lock className="h-2.5 w-2.5 text-pro" aria-hidden /> : null}
               </button>
             );

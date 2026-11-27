@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import type { FrameSpec } from "@/lib/frames";
+import { useI18n } from "@/lib/i18n/provider";
 import { buildStageLayers, StageRenderer, type CellFeed, type StageLayers } from "@/lib/stage";
 import type { LayoutType, Tier } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -51,6 +52,7 @@ export function StagePreview({
   className,
 }: StagePreviewProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const { t } = useI18n();
   const rendererRef = useRef<StageRenderer | null>(null);
   const layersRef = useRef<StageLayers | null>(null);
   const videosRef = useRef(new Map<string, HTMLVideoElement>());
@@ -123,7 +125,7 @@ export function StagePreview({
         ref={canvasRef}
         className="mx-auto block h-auto w-auto max-h-[74vh] max-w-full object-contain drop-shadow-[0_30px_60px_color-mix(in_oklab,var(--brand-strong)_28%,transparent)]"
         role="img"
-        aria-label="Pratinjau komposisi photostrip"
+        aria-label={t("stagePreview.aria")}
       />
       <div className="pointer-events-none absolute h-px w-px overflow-hidden opacity-0" aria-hidden>
         {sources.map((source) =>

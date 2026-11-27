@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
   Aperture,
@@ -21,6 +22,7 @@ import {
 } from "lucide-react";
 import { Button, Logo, Pill, Progress } from "@/components/ui";
 import { AppGate } from "@/components/AppGate";
+import { useI18n } from "@/lib/i18n/provider";
 import { LobbyPanel, type LobbyParticipant } from "@/components/booth/LobbyPanel";
 import { StagePreview, type StageSource } from "@/components/booth/StagePreview";
 import { FramePicker } from "@/components/booth/FramePicker";
@@ -31,7 +33,7 @@ import { ResultPanel } from "@/components/booth/ResultPanel";
 import { useLocalMedia, applyUvc, type UvcState } from "@/hooks/useLocalMedia";
 import { useSignaling } from "@/hooks/useSignaling";
 import { useWebRTC } from "@/hooks/useWebRTC";
-import { useMediaWorker } from "@/hooks/useMediaWorker";
+import { isCodecUnsupported, useMediaWorker } from "@/hooks/useMediaWorker";
 import { useShutterEffects, exportLongEdge } from "@/hooks/useEffects";
 import { useCountdown, useRoomLimits } from "@/hooks/useSession";
 import { useVirtualBackdrop } from "@/lib/backdrop";
@@ -40,6 +42,7 @@ import { applySample, EMPTY_CLOCK, hostToLocal, resolvePong, type ClockState, ty
 import { captureFrame, captureSource, scheduleAt, type CapturedFrame } from "@/lib/capture";
 import { encodeDataText, parseDataText } from "@/lib/protocol";
 import { defaultFrameForLayout, getFrame, FRAMES, filterAvailable } from "@/lib/frames";
+import { ApiError, fetchRoom, roomAction, roomKeys, uploadOutput } from "@/lib/api";
 import {
   limitsFor,
   type FilterId,
@@ -50,6 +53,12 @@ import {
   type Tier,
 } from "@/lib/types";
 import { LAYOUT_SHOTS } from "@/lib/layout";
+import {
+  GIF_VARIANT_ID,
+  SLIDESHOW_VARIANT_ID,
+  VIDEO_6S_VARIANT_ID,
+  shotVariantId,
+} from "@/lib/variants";
 import type { CellFeed } from "@/lib/stage";
 import { pruneOldShots, putRawShot } from "@/lib/storage/idb";
 import { cn, formatClock, formatDateStamp, normalizeRoomCode, uid } from "@/lib/utils";
@@ -78,6 +87,7 @@ export function Booth({ code }: { code: string }) {
 }
 
 function BoothSkeleton({ code }: { code: string }) {
+  const { t } = useI18n();
   return (
     <div
       className="mx-auto flex min-h-dvh w-full max-w-6xl flex-col items-center justify-center gap-3 px-5"
@@ -85,7 +95,7 @@ function BoothSkeleton({ code }: { code: string }) {
       aria-live="polite"
     >
       <Loader2 className="h-5 w-5 animate-spin text-primary" aria-hidden />
-      <p className="text-sm text-muted-foreground">Menyiapkan ruang {code}…</p>
+      <p className="text-sm text-muted-foreground">{t("booth.preparing", { code })}</p>
     </div>
   );
 }
@@ -101,6 +111,7 @@ function readName(): string {
 
 function BoothSession({ code }: { code: string }) {
   const router = useRouter();
+  const { t } = useI18n();
 
   // ------------------------------------------------------------------ identity
   const [identity] = useState(() => {
@@ -131,35 +142,59 @@ function BoothSession({ code }: { code: string }) {
   });
 
   // --------------------------------------------------------------------- room
-  const [room, setRoom] = useState<PublicRoom | null>(null);
-  const [roomError, setRoomError] = useState<string | null>(null);
-  const [loadingRoom, setLoadingRoom] = useState(true);
+  const queryClient = useQueryClient();
+  const roomQuery = useQuery({
+    queryKey: roomKeys.detail(code),
+    queryFn: () => fetchRoom(code),
+    retry: false,
+  });
+  const room = roomQuery.data ?? null;
+  const loadingRoom = roomQuery.isPending;
+  const roomError = roomQuery.isError
+    ? roomQuery.error instanceof ApiError && roomQuery.error.status === 404
+      ? t("booth.error.roomNotFound")
+      : roomQuery.error instanceof ApiError
+        ? t("booth.error.roomLoad")
+        : t("booth.error.connection")
+    : null;
 
-  const loadRoom = useCallback(async () => {
+  const syncRoom = useCallback(
+    (next: PublicRoom) => {
+      queryClient.setQueryData(roomKeys.detail(code), next);
+      return next;
+    },
+    [code, queryClient],
+  );
+
+  const { mutateAsync: retakeRoom } = useMutation({
+    mutationFn: () => roomAction(code, "retake"),
+    onSuccess: syncRoom,
+  });
+  const { mutate: completeRoom } = useMutation({
+    mutationFn: () => roomAction(code, "complete"),
+    onSuccess: syncRoom,
+  });
+  const { mutate: saveFrame } = useMutation({
+    mutationFn: (input: { frameId: string; layout: LayoutType }) =>
+      roomAction(code, "frame", { frameId: input.frameId, layout: input.layout }),
+  });
+  const { mutateAsync: uploadResult } = useMutation({ mutationFn: uploadOutput });
+
+  const refreshRoom = useCallback(async () => {
     try {
-      const response = await fetch(`/api/rooms?code=${code}`, { cache: "no-store" });
-      if (!response.ok) {
-        setRoomError(
-          response.status === 404 ? "Ruangan tidak ditemukan atau sudah kedaluwarsa." : "Gagal memuat ruangan.",
-        );
-        return null;
-      }
-      const payload = (await response.json()) as { room: PublicRoom };
-      setRoom(payload.room);
-      setRoomError(null);
-      return payload.room;
+      return await queryClient.fetchQuery({
+        queryKey: roomKeys.detail(code),
+        queryFn: () => fetchRoom(code),
+        staleTime: 0,
+      });
     } catch {
-      setRoomError("Koneksi ke server gagal.");
       return null;
-    } finally {
-      setLoadingRoom(false);
     }
-  }, [code]);
+  }, [code, queryClient]);
 
   useEffect(() => {
-    void loadRoom();
     void pruneOldShots(code).catch(() => undefined);
-  }, [code, loadRoom]);
+  }, [code]);
 
   const tier: Tier = room?.tier ?? "free";
   const limits = limitsFor(tier);
@@ -572,7 +607,7 @@ function BoothSession({ code }: { code: string }) {
           break;
         }
         case "tier": {
-          setRoom((previous) =>
+          queryClient.setQueryData<PublicRoom>(roomKeys.detail(code), (previous) =>
             previous
               ? {
                   ...previous,
@@ -595,6 +630,7 @@ function BoothSession({ code }: { code: string }) {
             imageUrl: message.imageUrl,
             videoUrl: message.videoUrl,
             expiresAt: message.expiresAt,
+            variants: message.variants ?? [],
           });
           setShareUrl(message.shareUrl);
           setPhase("result");
@@ -602,7 +638,7 @@ function BoothSession({ code }: { code: string }) {
           break;
         }
         case "full": {
-          toast.warning("Ruangan sudah penuh. Buka Session Pass untuk menerima hingga 4 peserta.");
+          toast.warning(t("booth.full"));
           break;
         }
         default:
@@ -610,19 +646,15 @@ function BoothSession({ code }: { code: string }) {
       }
     });
     return unsubscribe;
-  }, [subscribe]);
+  }, [code, queryClient, subscribe, t]);
 
   // --------------------------------------------------------------- frame wiring
   const broadcastFrame = useCallback(
     (nextFrameId: string, nextLayout: LayoutType, nextFilter: FilterId) => {
       send({ t: "frame", frameId: nextFrameId, layout: nextLayout, filter: nextFilter });
-      void fetch("/api/rooms", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code, action: "frame", frameId: nextFrameId, layout: nextLayout }),
-      }).catch(() => undefined);
+      saveFrame({ frameId: nextFrameId, layout: nextLayout });
     },
-    [code, send],
+    [saveFrame, send],
   );
 
   const chooseFrame = useCallback(
@@ -706,7 +738,7 @@ function BoothSession({ code }: { code: string }) {
         }
 
         if (!captured) {
-          toast.warning("Kamera belum menghasilkan frame. Cek izin lalu pilih kamera lain.");
+          toast.warning(t("booth.camera.noFrame"));
           return;
         }
 
@@ -717,7 +749,7 @@ function BoothSession({ code }: { code: string }) {
 
         const host = hostIdRef.current;
         if (!host) {
-          toast.warning("Host belum terhubung, jepretan tidak terkirim.");
+          toast.warning(t("booth.host.missing"));
           return;
         }
         const buffer = await bufferFromBlob(captured.blob);
@@ -735,10 +767,10 @@ function BoothSession({ code }: { code: string }) {
         for (const packet of packets) sendToRef.current(host, packet);
         sendToRef.current(host, encodeDataText({ t: "shot-done", shotIndex: index }));
       } catch (error) {
-        toast.warning(error instanceof Error ? error.message : "Gagal menangkap jepretan.");
+        toast.warning(error instanceof Error ? error.message : t("booth.capture.failed"));
       }
     },
-    [captureEdge, identity.id, storeShot],
+    [captureEdge, identity.id, storeShot, t],
   );
   captureTickRef.current = captureTick;
 
@@ -802,10 +834,11 @@ function BoothSession({ code }: { code: string }) {
         const labels: Record<string, string> = {};
         for (const participant of participantsRef.current) labels[participant.peerId] = participant.name;
 
+        const currentFrame = getFrame(frameIdRef.current);
         const image = await worker.compose({
           layout: layoutRef.current,
           tier: tierRef.current,
-          frame: getFrame(frameIdRef.current),
+          frame: currentFrame,
           filter: filterRef.current,
           participantIds: order,
           participantLabels: labels,
@@ -816,15 +849,84 @@ function BoothSession({ code }: { code: string }) {
           longEdge: exportLongEdge(tierRef.current, order.length),
         });
 
+        // --- Extra renditions offered through the QR / share sheet ---------
+        // 1. one clean photo per jepretan (no strip frame)
+        const perShot: Array<{ index: number; blob: Blob }> = [];
+        for (let index = 0; index < shotCount; index += 1) {
+          const bucket = shots[index];
+          // A slot with no uploads would only render placeholder gradients, so
+          // it is skipped instead of being published as a "photo".
+          if (!bucket || Object.keys(bucket).length === 0) continue;
+          try {
+            const blob = await worker.composeShot({
+              participantIds: order.filter((peerId) => Boolean(bucket[peerId])),
+              photos: bucket,
+              filter: filterRef.current,
+              longEdge: 1440,
+              background: currentFrame.paper,
+              mime: "image/jpeg",
+              quality: 0.9,
+            });
+            perShot.push({ index, blob });
+          } catch {
+            // a single failed still must not sink the whole session
+          }
+        }
+
+        // 2. animated GIF + short transitions built from those stills. A single
+        //    still cannot make a transition, so the clips are skipped and the
+        //    gallery simply shows the framed photo + that one shot.
+        let video6s: Blob | null = null;
+        let gif: Blob | null = null;
+        let slideshow: Blob | null = null;
+        if (perShot.length >= 2) {
+          const montageBase = {
+            images: perShot.map((entry) => entry.blob),
+            width: 1080,
+            height: 1080,
+            fps: 24,
+          };
+          try {
+            video6s = await worker.buildMontage({
+              ...montageBase,
+              durationMs: 6000,
+              format: "mp4",
+              style: "gentle",
+            });
+          } catch (error) {
+            console.warn("[finalize] video 6s skipped:", error);
+          }
+          try {
+            gif = await worker.buildMontage({
+              ...montageBase,
+              durationMs: 5000,
+              format: "gif",
+              style: "fast",
+            });
+          } catch (error) {
+            console.warn("[finalize] gif skipped:", error);
+          }
+          try {
+            slideshow = await worker.buildMontage({
+              ...montageBase,
+              durationMs: 8000,
+              format: "mp4",
+              style: "fast",
+            });
+          } catch (error) {
+            console.warn("[finalize] slideshow skipped:", error);
+          }
+        }
+
         let video: Blob | null = null;
         if (tierRef.current === "paid" && boomerangFrames && boomerangFrames.length >= 6) {
           try {
             video = await worker.encodeVideo(boomerangFrames, 12, true);
           } catch (error) {
             toast.warning(
-              error instanceof Error && /WebCodecs|H\.264/i.test(error.message)
-                ? "Boomerang dilewati: peramban ini tidak mendukung WebCodecs H.264."
-                : "Boomerang gagal dikodekan, foto tetap tersimpan.",
+              isCodecUnsupported(error)
+                ? t("booth.boomerang.unsupported")
+                : t("booth.boomerang.encodeFailed"),
             );
           }
         }
@@ -832,28 +934,37 @@ function BoothSession({ code }: { code: string }) {
         setBusy("upload");
         const form = new FormData();
         form.append("code", code);
-        form.append("image", new File([image], `photobooth-${code}.png`, { type: "image/png" }));
-        if (video) form.append("video", new File([video], `photobooth-${code}.mp4`, { type: "video/mp4" }));
-
-        const response = await fetch("/api/output", { method: "POST", body: form });
-        const payload = (await response.json().catch(() => ({}))) as {
-          token?: string;
-          imageUrl?: string;
-          videoUrl?: string | null;
-          expiresAt?: string;
-          error?: string;
-        };
-        if (!response.ok || !payload.token || !payload.imageUrl || !payload.expiresAt) {
-          throw new Error(payload.error ?? "Gagal mengunggah hasil.");
+        form.append("image", new File([image], `firtwoall-photobooth-${code}.png`, { type: "image/png" }));
+        if (video) form.append("video", new File([video], `firtwoall-photobooth-${code}.mp4`, { type: "video/mp4" }));
+        perShot.forEach((entry) => {
+          form.append(
+            `variant:${shotVariantId(entry.index)}`,
+            new File([entry.blob], `firtwoall-photobooth-${code}-shot-${entry.index + 1}.jpg`, {
+              type: "image/jpeg",
+            }),
+          );
+        });
+        if (video6s) {
+          form.append(
+            `variant:${VIDEO_6S_VARIANT_ID}`,
+            new File([video6s], `firtwoall-photobooth-${code}-6s.mp4`, { type: "video/mp4" }),
+          );
+        }
+        if (gif) {
+          form.append(
+            `variant:${GIF_VARIANT_ID}`,
+            new File([gif], `firtwoall-photobooth-${code}.gif`, { type: "image/gif" }),
+          );
+        }
+        if (slideshow) {
+          form.append(
+            `variant:${SLIDESHOW_VARIANT_ID}`,
+            new File([slideshow], `firtwoall-photobooth-${code}-slideshow.mp4`, { type: "video/mp4" }),
+          );
         }
 
-        const share = `${window.location.origin}/share/${payload.token}`;
-        const nextOutput: ShareOutput = {
-          token: payload.token,
-          imageUrl: payload.imageUrl,
-          videoUrl: payload.videoUrl ?? null,
-          expiresAt: payload.expiresAt,
-        };
+        const nextOutput = await uploadResult(form);
+        const share = `${window.location.origin}/share/${nextOutput.token}`;
         setOutput(nextOutput);
         setShareUrl(share);
         setPhase("result");
@@ -864,19 +975,16 @@ function BoothSession({ code }: { code: string }) {
           imageUrl: nextOutput.imageUrl,
           videoUrl: nextOutput.videoUrl,
           expiresAt: nextOutput.expiresAt,
+          variants: nextOutput.variants,
         });
-        void fetch("/api/rooms", {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ code, action: "complete" }),
-        }).catch(() => undefined);
+        completeRoom();
       } catch (error) {
-        toast.warning(error instanceof Error ? error.message : "Gagal menyusun hasil.");
+        toast.warning(error instanceof Error ? error.message : t("booth.compose.failed"));
       } finally {
         setBusy(null);
       }
     },
-    [code, send, worker],
+    [code, completeRoom, send, t, uploadResult, worker],
   );
 
   /** Runs every slot, then composes + uploads. Host only. */
@@ -901,20 +1009,20 @@ function BoothSession({ code }: { code: string }) {
 
       const frames = stopBoomerang();
       if (tierRef.current === "paid" && (!frames || frames.length < 6)) {
-        toast.warning("Boomerang tidak terekam karena tab tidak aktif. Biarkan tab ini tetap terlihat saat memotret.");
+        toast.warning(t("booth.boomerang.hidden"));
       }
       buildReview();
       setBusy(null);
       await finalize(frames);
     },
-    [buildReview, finalize, runShot, stopBoomerang],
+    [buildReview, finalize, runShot, stopBoomerang, t],
   );
 
   const retakeShot = useCallback(
     async (index: number) => {
       if (!hostRef.current || busyRef.current) return;
       if (room && room.retakesUsed >= room.maxRetakes) {
-        toast.warning("Kuota retake habis. Buka Session Pass untuk retake tanpa batas.");
+        toast.warning(t("booth.retake.exhausted"));
         setPaywallOpen(true);
         return;
       }
@@ -924,14 +1032,10 @@ function BoothSession({ code }: { code: string }) {
         return [];
       });
       if (room) {
-        const response = await fetch("/api/rooms", {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ code, action: "retake" }),
-        });
-        if (response.ok) {
-          const payload = (await response.json()) as { room: PublicRoom };
-          setRoom(payload.room);
+        try {
+          await retakeRoom();
+        } catch {
+          // Retake accounting failed; keep the shoot flow usable.
         }
       }
       expectedRef.current = participantsRef.current.map((participant) => participant.peerId);
@@ -941,7 +1045,7 @@ function BoothSession({ code }: { code: string }) {
       setBusy(null);
       await finalize(null);
     },
-    [buildReview, code, finalize, room, runShot],
+    [buildReview, finalize, retakeRoom, room, runShot, t],
   );
 
   /**
@@ -952,25 +1056,21 @@ function BoothSession({ code }: { code: string }) {
   const retakeSession = useCallback(async () => {
     if (!hostRef.current || busyRef.current) return;
     if (room && room.retakesUsed >= room.maxRetakes) {
-      toast.warning("Kuota retake habis. Buka Session Pass untuk retake tanpa batas.");
+      toast.warning(t("booth.retake.exhausted"));
       setPaywallOpen(true);
       return;
     }
     if (room) {
-      const response = await fetch("/api/rooms", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code, action: "retake" }),
-      });
-      if (response.ok) {
-        const payload = (await response.json()) as { room: PublicRoom };
-        setRoom(payload.room);
+      try {
+        await retakeRoom();
+      } catch {
+        // Retake accounting failed; still allow the reshoot below.
       }
     }
     setOutput(null);
     setPhase("booth");
     await runAll();
-  }, [code, room, runAll]);
+  }, [room, retakeRoom, runAll, t]);
 
   // --------------------------------------------------------------- transitions
   const enterBooth = useCallback(() => {
@@ -992,7 +1092,7 @@ function BoothSession({ code }: { code: string }) {
   }, [media, router]);
 
   const onUnlocked = useCallback(() => {
-    void loadRoom().then((next) => {
+    void refreshRoom().then((next) => {
       if (!next) return;
       send({
         t: "tier",
@@ -1003,7 +1103,7 @@ function BoothSession({ code }: { code: string }) {
       });
       setPaywallOpen(false);
     });
-  }, [loadRoom, send]);
+  }, [refreshRoom, send]);
 
   const switchCamera = useCallback(
     async (deviceId: string) => {
@@ -1073,14 +1173,14 @@ function BoothSession({ code }: { code: string }) {
     return (
       <div className="mx-auto flex min-h-dvh w-full max-w-lg flex-col items-center justify-center gap-4 px-5 text-center">
         <CircleAlert className="h-7 w-7 text-destructive" aria-hidden />
-        <h1 className="text-xl font-bold tracking-tight">Tidak bisa membuka ruangan</h1>
-        <p className="text-sm text-muted-foreground">{roomError ?? "Ruangan tidak ditemukan."}</p>
+        <h1 className="text-xl font-bold tracking-tight">{t("booth.error.title")}</h1>
+        <p className="text-sm text-muted-foreground">{roomError ?? t("booth.error.fallback")}</p>
         <div className="mt-1 flex flex-wrap justify-center gap-2">
           <Link href="/join">
-            <Button variant="secondary">Coba kode lain</Button>
+            <Button variant="secondary">{t("booth.tryOtherCode")}</Button>
           </Link>
           <Link href="/create">
-            <Button>Buat ruang baru</Button>
+            <Button>{t("booth.createNew")}</Button>
           </Link>
         </div>
       </div>
@@ -1090,11 +1190,11 @@ function BoothSession({ code }: { code: string }) {
   const shotCount = LAYOUT_SHOTS[layout];
   const busyLabel =
     busy === "capture"
-      ? `Jepretan ${Math.min(shotIndex + 1, shotCount)} dari ${shotCount}`
+      ? t("booth.busy.shot", { current: Math.min(shotIndex + 1, shotCount), total: shotCount })
       : busy === "compose"
-        ? "Menyusun komposit di perangkat…"
+        ? t("booth.busy.compose")
         : busy === "upload"
-          ? "Mengunggah hasil…"
+          ? t("booth.busy.upload")
           : null;
 
   return (
@@ -1182,7 +1282,7 @@ function BoothSession({ code }: { code: string }) {
             setFilled(0);
             setSelfReady(false);
             setPhase("lobby");
-            void loadRoom();
+            void refreshRoom();
             send({ t: "status", status: "waiting" });
           }}
           busy={busy !== null}
@@ -1229,7 +1329,7 @@ function BoothSession({ code }: { code: string }) {
                 <div className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center pb-4">
                   <div className="surface-strong inline-flex items-center gap-2.5 rounded-full px-4 py-2 text-xs text-foreground/90">
                     <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
-                    {busyLabel ?? "Menunggu host menyusun hasil…"}
+                    {busyLabel ?? t("booth.result.waitingHost")}
                   </div>
                 </div>
               ) : null}
@@ -1238,12 +1338,10 @@ function BoothSession({ code }: { code: string }) {
                 <div className="absolute inset-0 grid place-items-center rounded-2xl bg-background/75 text-center backdrop-blur-md">
                   <div className="px-6">
                     <Timer className="mx-auto h-6 w-6 text-warn" />
-                    <h2 className="mt-3 text-lg font-medium">Waktu sesi habis</h2>
-                    <p className="mt-1 max-w-xs text-sm text-muted-foreground">
-                      Hasil yang sudah diunduh tetap milikmu. Buat ruang baru untuk sesi berikutnya.
-                    </p>
+                    <h2 className="mt-3 text-lg font-medium">{t("booth.session.expired.title")}</h2>
+                    <p className="mt-1 max-w-xs text-sm text-muted-foreground">{t("booth.session.expired.body")}</p>
                     <Link href="/create" className="mt-4 inline-block">
-                      <Button size="sm">Buat ruang baru</Button>
+                      <Button size="sm">{t("booth.session.expired.cta")}</Button>
                     </Link>
                   </div>
                 </div>
@@ -1254,14 +1352,15 @@ function BoothSession({ code }: { code: string }) {
               <div className="surface rounded-3xl p-4">
                 <div className="flex items-center justify-between">
                   <h2 className="flex items-center gap-1.5 text-sm font-medium">
-                    <Users className="h-4 w-4 text-muted-foreground" /> Peserta ({participants.length}/{room.maxParticipants})
+                    <Users className="h-4 w-4 text-muted-foreground" />{" "}
+                    {t("booth.participants", { current: participants.length, max: room.maxParticipants })}
                   </h2>
                   <span className={cn("text-[11px]", clock.samples > 0 ? "text-mint" : "text-muted-foreground")}>
                     {clock.samples > 0
-                      ? `sync ${Math.round(clock.rtt / 2)} ms`
+                      ? t("booth.sync.ms", { ms: Math.round(clock.rtt / 2) })
                       : isHost
-                        ? "sumber waktu"
-                        : "sync —"}
+                        ? t("booth.sync.timeSource")
+                        : t("booth.sync.pending")}
                   </span>
                 </div>
                 <ul className="mt-3 space-y-1.5">
@@ -1271,11 +1370,13 @@ function BoothSession({ code }: { code: string }) {
                         <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-mint" />
                         <span className="truncate text-foreground/90">
                           {participant.name}
-                          {participant.peerId === identity.id ? " (kamu)" : ""}
+                          {participant.peerId === identity.id ? t("booth.you") : ""}
                         </span>
                       </span>
                       {participant.isHost ? (
-                        <span className="shrink-0 text-[10px] uppercase tracking-[0.14em] text-muted-foreground">host</span>
+                        <span className="shrink-0 text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
+                          {t("booth.role.host")}
+                        </span>
                       ) : null}
                     </li>
                   ))}
@@ -1293,7 +1394,7 @@ function BoothSession({ code }: { code: string }) {
                         : "border-border/70 bg-card/70 text-muted-foreground hover:border-primary/40 hover:text-foreground",
                     )}
                   >
-                    <FlipHorizontal2 className="h-3.5 w-3.5" aria-hidden /> Mirror
+                    <FlipHorizontal2 className="h-3.5 w-3.5" aria-hidden /> {t("booth.mirror")}
                   </button>
                   <button
                     type="button"
@@ -1307,7 +1408,7 @@ function BoothSession({ code }: { code: string }) {
                         : "border-border/70 bg-card/70 text-muted-foreground hover:border-primary/40 hover:text-foreground",
                     )}
                   >
-                    <Camera className="h-3.5 w-3.5" aria-hidden /> Kamera
+                    <Camera className="h-3.5 w-3.5" aria-hidden /> {t("booth.camera")}
                   </button>
                 </div>
 
@@ -1341,7 +1442,7 @@ function BoothSession({ code }: { code: string }) {
               <div className="surface rounded-3xl p-4">
                 <div className="mb-3 flex items-center justify-between">
                   <h2 className="flex items-center gap-1.5 text-sm font-medium">
-                    <Layers className="h-4 w-4 text-muted-foreground" /> Bingkai & filter
+                    <Layers className="h-4 w-4 text-muted-foreground" /> {t("booth.frames.title")}
                   </h2>
                   {tier === "free" ? (
                     <button
@@ -1349,7 +1450,7 @@ function BoothSession({ code }: { code: string }) {
                       onClick={() => setPaywallOpen(true)}
                       className="inline-flex items-center gap-1 text-[10px] font-medium uppercase tracking-[0.12em] text-pro hover:underline"
                     >
-                      <Crown className="h-2.5 w-2.5" /> Pass
+                      <Crown className="h-2.5 w-2.5" /> {t("booth.pass")}
                     </button>
                   ) : null}
                 </div>
@@ -1387,11 +1488,12 @@ function BoothSession({ code }: { code: string }) {
             <div className="mx-auto flex w-full max-w-7xl items-center gap-3">
               <div className="hidden min-w-0 flex-1 sm:block">
                 <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                  <span>{t("booth.slots", { filled, total: shotCount })}</span>
                   <span>
-                    {filled}/{shotCount} slot terisi
-                  </span>
-                  <span>
-                    retake {session.retakeLabel} · {limits.watermark ? "watermark aktif" : "tanpa watermark"}
+                    {t("booth.retakeInfo", {
+                      label: session.retakeLabel,
+                      watermark: limits.watermark ? t("booth.watermark.on") : t("booth.watermark.off"),
+                    })}
                   </span>
                 </div>
                 <Progress value={(filled / shotCount) * 100} className="mt-2" />
@@ -1405,11 +1507,15 @@ function BoothSession({ code }: { code: string }) {
                   onClick={() => void runAll()}
                 >
                   <Aperture className="h-4.5 w-4.5" />
-                  {busy ? "Memproses…" : review.length > 0 ? "Jepret ulang semua" : "Mulai jepret"}
+                  {busy
+                    ? t("booth.button.processing")
+                    : review.length > 0
+                      ? t("booth.button.reshootAll")
+                      : t("booth.button.start")}
                 </Button>
               ) : (
                 <div className="flex w-full items-center justify-center gap-2 text-xs text-muted-foreground sm:w-auto">
-                  <Wifi className="h-3.5 w-3.5" /> Menunggu host memulai jepretan
+                  <Wifi className="h-3.5 w-3.5" /> {t("booth.waitingHostStart")}
                 </div>
               )}
             </div>
@@ -1424,14 +1530,14 @@ function BoothSession({ code }: { code: string }) {
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
                         src={item.url}
-                        alt={`Jepretan ${item.shotIndex + 1}`}
+                        alt={t("booth.shot.alt", { n: item.shotIndex + 1 })}
                         className="h-16 w-12 rounded-lg object-cover ring-1 ring-border/60"
                       />
                       <button
                         type="button"
                         onClick={() => void retakeShot(item.shotIndex)}
                         className="absolute -right-2 -top-2 grid size-7 place-items-center rounded-full bg-primary text-primary-foreground shadow-md ring-2 ring-background transition hover:bg-primary/90"
-                        aria-label={`Ulangi jepretan ${item.shotIndex + 1}`}
+                        aria-label={t("booth.shot.retakeAria", { n: item.shotIndex + 1 })}
                       >
                         <RefreshCw className="h-3 w-3" aria-hidden />
                       </button>
@@ -1444,7 +1550,7 @@ function BoothSession({ code }: { code: string }) {
                   onClick={() => void retakeShot(review[review.length - 1]?.shotIndex ?? 0)}
                   disabled={busy !== null}
                 >
-                  <RefreshCw className="h-3.5 w-3.5" /> Retake {session.retakeLabel}
+                  <RefreshCw className="h-3.5 w-3.5" /> {t("booth.retake", { label: session.retakeLabel })}
                 </Button>
               </div>
             </div>
@@ -1459,7 +1565,7 @@ function BoothSession({ code }: { code: string }) {
           role="status"
           className="fixed left-4 top-16 z-30 inline-flex items-center gap-2 rounded-full bg-destructive px-3 py-1.5 text-[11px] font-semibold text-destructive-foreground shadow-lg"
         >
-          <WifiOff className="h-3 w-3" aria-hidden /> Sinyal terputus, mencoba ulang…
+          <WifiOff className="h-3 w-3" aria-hidden /> {t("booth.signalLost")}
         </div>
       ) : null}
     </div>
@@ -1479,10 +1585,11 @@ function TopBar({
   signalMode: "supabase" | "broadcast-channel";
   onLeave?: () => void;
 }) {
+  const { t } = useI18n();
   return (
     <header className="mx-auto flex w-full max-w-7xl items-center justify-between gap-3 px-4 py-4 sm:px-6">
       <div className="flex items-center gap-3">
-        <Link href="/" aria-label="Beranda">
+        <Link href="/" aria-label={t("booth.home")}>
           <Logo compact />
         </Link>
         <div className="hidden items-center gap-2 sm:flex">
@@ -1491,14 +1598,14 @@ function TopBar({
           </span>
           {tier === "paid" ? (
             <Pill tone="pro">
-              <Crown className="h-2.5 w-2.5" /> Pass
+              <Crown className="h-2.5 w-2.5" /> {t("booth.pass")}
             </Pill>
           ) : (
-            <Pill>Free</Pill>
+            <Pill>{t("booth.free")}</Pill>
           )}
           {signalMode === "broadcast-channel" ? (
             <span className="inline-flex items-center gap-1 rounded-full border border-warn/30 bg-warn/10 px-2 py-0.5 text-[10px] uppercase tracking-[0.12em] text-warn">
-              <Wifi className="h-2.5 w-2.5" /> demo lokal
+              <Wifi className="h-2.5 w-2.5" /> {t("booth.demoLocal")}
             </span>
           ) : null}
         </div>
@@ -1507,7 +1614,7 @@ function TopBar({
       <div className="flex items-center gap-3">
         <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
           <Timer className="h-3.5 w-3.5" aria-hidden />
-          <span className="sr-only">Sisa waktu sesi</span>
+          <span className="sr-only">{t("booth.sessionRemaining")}</span>
           <span className={cn("font-mono tabular-nums", remaining < 60000 && "font-semibold text-destructive")}>
             {formatClock(remaining)}
           </span>
@@ -1518,7 +1625,7 @@ function TopBar({
             onClick={onLeave}
             className="inline-flex h-10 items-center gap-1.5 rounded-full border border-border/60 px-3.5 text-[11px] font-semibold text-muted-foreground transition hover:border-destructive/40 hover:text-destructive"
           >
-            <LogOut className="h-3 w-3" aria-hidden /> Keluar
+            <LogOut className="h-3 w-3" aria-hidden /> {t("booth.leave")}
           </button>
         ) : null}
       </div>

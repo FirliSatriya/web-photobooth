@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { toDataURL } from "qrcode";
+import { useI18n } from "@/lib/i18n/provider";
 import { cn } from "@/lib/utils";
 
 export function QRCode({
@@ -15,6 +16,7 @@ export function QRCode({
   className?: string;
   caption?: string;
 }) {
+  const { t } = useI18n();
   const [src, setSrc] = useState<string | null>(null);
 
   useEffect(() => {
@@ -45,9 +47,13 @@ export function QRCode({
       >
         {src ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={src} alt="Kode QR untuk membuka tautan hasil" width={size} height={size} />
+          <img src={src} alt={t("qrcode.alt")} width={size} height={size} />
         ) : (
-          <span className="h-full w-full animate-pulse rounded-xl bg-secondary" role="status" aria-label="Menyiapkan QR" />
+          <span
+            className="h-full w-full animate-pulse rounded-xl bg-secondary"
+            role="status"
+            aria-label={t("qrcode.loading")}
+          />
         )}
       </div>
       {caption ? (

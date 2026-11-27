@@ -1,9 +1,17 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { LayoutType, PublicRoom, RoomStatus, Tier } from "../types";
+import { t as globalT } from "../i18n/runtime";
+import type { Translate } from "../i18n/config";
 
 export interface RoomRecord extends PublicRoom {
   hostToken: string;
   updatedAt: string;
+}
+
+export interface OutputAssetRecord {
+  bytes: Uint8Array | null;
+  type: string;
+  url: string;
 }
 
 export interface OutputRecord {
@@ -15,6 +23,8 @@ export interface OutputRecord {
   imageType: string;
   video: Uint8Array | null;
   videoType: string | null;
+  /** extra renditions keyed by variant id (shot-1, gif, video-6s …) */
+  assets: Record<string, OutputAssetRecord>;
   createdAt: number;
   expiresAt: number;
 }
@@ -80,7 +90,7 @@ function rowToRecord(row: Record<string, unknown>): RoomRecord {
   };
 }
 
-export async function createRoom(): Promise<RoomRecord> {
+export async function createRoom(t: Translate = globalT): Promise<RoomRecord> {
   const now = Date.now();
   const expiresAt = new Date(now + ROOM_TTL_MS).toISOString();
   const hostToken =
@@ -107,10 +117,10 @@ export async function createRoom(): Promise<RoomRecord> {
         .single();
       if (!error && data) return rowToRecord(data as Record<string, unknown>);
       if (error && !/duplicate|unique/i.test(error.message)) {
-        throw new Error(`Gagal membuat ruang: ${error.message}`);
+        throw new Error(t("errors.roomCreateFailed", { message: error.message }));
       }
     }
-    throw new Error("Gagal membuat kode ruang unik, coba lagi.");
+    throw new Error(t("errors.roomCodeFailed"));
   }
 
   let code = generateCode();
@@ -217,6 +227,7 @@ export function saveOutput(input: {
   video: Uint8Array | null;
   videoType: string | null;
   videoUrl: string | null;
+  assets?: Record<string, OutputAssetRecord>;
   token?: string;
 }): OutputRecord {
   const token =
@@ -233,6 +244,7 @@ export function saveOutput(input: {
     imageType: input.imageType,
     video: input.video,
     videoType: input.videoType,
+    assets: input.assets ?? {},
     createdAt: Date.now(),
     expiresAt: Date.now() + OUTPUT_TTL_MS,
   };
@@ -264,7 +276,7 @@ export async function getOutputRecord(token: string): Promise<OutputRecord | nul
   if (!admin) return null;
   const { data, error } = await admin
     .from("photo_outputs")
-    .select("share_token, final_image_url, boomerang_video_url, delete_after, created_at")
+    .select("share_token, final_image_url, boomerang_video_url, variants, delete_after, created_at")
     .eq("share_token", token)
     .maybeSingle();
   if (error || !data) return null;
@@ -272,6 +284,18 @@ export async function getOutputRecord(token: string): Promise<OutputRecord | nul
   const expiresAt = Date.parse(String(data.delete_after));
   if (Number.isNaN(expiresAt) || expiresAt < Date.now()) return null;
   const createdAt = Date.parse(String(data.created_at ?? ""));
+
+  // Only URLs survive the cold start; bytes still live in object storage.
+  const assets: Record<string, OutputAssetRecord> = {};
+  const stored = (data as { variants?: unknown }).variants;
+  if (stored && typeof stored === "object") {
+    for (const [id, value] of Object.entries(stored as Record<string, unknown>)) {
+      if (!value || typeof value !== "object") continue;
+      const entry = value as { url?: unknown; type?: unknown };
+      if (typeof entry.url !== "string" || !entry.url) continue;
+      assets[id] = { url: entry.url, type: String(entry.type ?? "application/octet-stream"), bytes: null };
+    }
+  }
 
   return {
     token,
@@ -282,13 +306,13 @@ export async function getOutputRecord(token: string): Promise<OutputRecord | nul
     imageType: "image/png",
     video: null,
     videoType: null,
+    assets,
     createdAt: Number.isNaN(createdAt) ? Date.now() : createdAt,
     expiresAt,
   };
 }
 
-function pruneOutputs() {
-  const now = Date.now();
+function pruneOutputs() {  const now = Date.now();
   for (const [token, record] of outputs) {
     if (now > record.expiresAt) outputs.delete(token);
   }
